@@ -5,10 +5,10 @@
     python scripts/play_astar.py --record videos/astar-1-1.mp4 --no-render
     python scripts/play_astar.py --plan trained/astar-1-1.json --record videos/astar-1-1-clean.mp4 --no-tree
 
-Before every move (every 4 frames) A* searches ahead on the emulator and
-the window shows what it explored: thin white lines are futures it tried,
-red ones end in death, the thick yellow line is the plan it picked. See
-``marlio/agents/search/astar/README.md``.
+Before every move (every 4 frames) A* searches ahead on the emulator. The
+window shows the game, the search tree that chose the move (beside it) and
+how many futures each move needed (along the bottom). See
+``marlio/agents/search/display.py`` and ``marlio/agents/search/astar/README.md``.
 
 ``--record`` saves exactly what the window shows to an .mp4 with the
 game's music and sound effects (the emulator plays the sound itself; turn it
@@ -29,7 +29,7 @@ import numpy as np
 
 from marlio.agents.search.astar.agent import PlayResult, play_level, replay
 from marlio.agents.search.astar.planner import AStarPlanner
-from marlio.agents.search.display import PartialTree, SearchDisplay
+from marlio.agents.search.display import LevelMap, PartialTree, SearchDisplay
 from marlio.agents.search.game import Game
 from marlio.video import NES_FPS, LiveViewer, VideoRecorder
 
@@ -62,7 +62,7 @@ def main():
                         help="give up after this many seconds of game time (default 400, the level's clock)")
     show = parser.add_argument_group("showing and recording")
     show.add_argument("--no-render", action="store_true", help="don't open a window")
-    show.add_argument("--no-tree", action="store_true", help="show the game only, without the search")
+    show.add_argument("--no-tree", action="store_true", help="show the game only, without the search tree")
     show.add_argument("--record", metavar="MP4", help="also save the run as a video to this path")
     show.add_argument("--no-sound", action="store_true", help="record the video without sound")
     show.add_argument("--fps", type=int, default=NES_FPS,
@@ -73,6 +73,9 @@ def main():
                            "show the tree growing, in the order A* explored it (default off)")
     show.add_argument("--explain-seconds", type=float, default=3.0,
                       help="how long each --explain pause lasts (default 3)")
+    show.add_argument("--map", metavar="PNG",
+                      help="save a picture of the whole level showing where A* searched "
+                           "(default with --record: next to the video, .map.png)")
     show.add_argument("--outro", type=float, default=10.0,
                       help="seconds to keep playing after the level is cleared (default 10)")
     args = parser.parse_args()
@@ -80,17 +83,19 @@ def main():
     world, stage = parse_level(args.level)
     game = Game(world, stage)
     drawing = not args.no_render or args.record
-    display = SearchDisplay(scale=args.scale)
+    display = SearchDisplay(scale=args.scale, budget=args.budget)
+    level_map = LevelMap(budget=args.budget)
+    map_path = args.map or (str(Path(args.record).with_suffix(".map.png")) if args.record else None)
     viewer = None if args.no_render else LiveViewer(f"MaRLio: A* on World {world}-{stage}")
     recorder = VideoRecorder(args.record, fps=args.fps) if args.record else None
     sound = recorder is not None and not args.no_sound
     started = time.perf_counter()
-    stats = {"text": [], "tree": None, "last_explained": -10**9}
+    stats = {"lines": [], "tree": None, "banner": None, "last_explained": -10**9}
 
-    def show(text, tree=None, silent=False):
+    def show(lines, tree=None, banner=None, silent=False):
         if not drawing:
             return
-        frame = display.draw(game.screen(), game.info().screen_left, None if args.no_tree else tree, text)
+        frame = display.draw(game.screen(), game.info().screen_left, None if args.no_tree else tree, lines, banner)
         if viewer is not None:
             viewer.show(frame)
         if recorder is not None:
@@ -100,37 +105,43 @@ def main():
             recorder.add(frame, audio)
 
     def explain(tree, frames_played):
-        """Freeze the game and grow ``tree`` node by node, then show its plan."""
+        """Freeze the game and grow ``tree`` node by node, in the order A* made them."""
         frames = int(args.explain_seconds * NES_FPS)
         grow = int(frames * 0.75)
         for i in range(frames):
             if i < grow:
                 count = max(1, round(len(tree.nodes) * ((i + 1) / grow) ** 2))
-                view, label = PartialTree(tree.nodes[:count], tree.goal_x), f"searching... {count - 1:,} futures"
+                view = PartialTree(tree.nodes[:count], tree.goal_x)
+                lines = [f"searching... {count - 1:,} futures tried"]
             else:
-                view, label = tree, f"best plan: {len(tree.plan())} moves"
+                view = tree
+                lines = [f"done: {len(tree.nodes) - 1:,} futures tried", f"plan: {len(tree.plan())} moves"]
             dead = sum(node.status == "dead" for node in view.nodes)
-            show([f"A*  World {world}-{stage}", "PAUSED: how A* chose this move", label, f"dead ends {dead}"],
-                 view, silent=True)
+            show(lines + [f"Mario dies in {dead}"], view, banner="PAUSED: how A* picks this move", silent=True)
         stats["last_explained"] = frames_played
 
     played = {"frames": 0}
 
     def on_frame(game, info, tree):
         played["frames"] += 1
-        if (args.explain and tree is not None and tree is not stats["tree"] and len(tree.nodes) > args.explain
-                and played["frames"] - stats["last_explained"] >= NES_FPS and drawing and not args.no_tree):
-            explain(tree, played["frames"])
+        if tree is not None and tree is not stats["tree"]:
+            level_map.add_search(tree)
+            if (args.explain and len(tree.nodes) > args.explain and drawing and not args.no_tree
+                    and played["frames"] - stats["last_explained"] >= NES_FPS):
+                explain(tree, played["frames"])
+        level_map.add_frame(game.screen(), info.screen_left)
         stats["tree"] = tree
-        lines = [f"A*  World {world}-{stage}", f"x {info.x}"]
+        lines = [f"World {world}-{stage}   x {info.x}"]
         if tree is not None:
+            expanded = sum(node.status == "expanded" for node in tree.nodes)
             dead = sum(node.status == "dead" for node in tree.nodes)
-            lines += [f"futures tried {len(tree.nodes) - 1:,}", f"dead ends {dead}",
-                      f"plan {len(tree.plan())} moves" + (" to goal" if tree.reached_goal else ", no way through")]
-        if info.cleared:
-            lines.append("CLEARED!")
-        stats["text"] = lines
-        show(lines, tree)
+            lines += [f"futures tried {len(tree.nodes) - 1:,}  (grown {expanded:,})",
+                      f"Mario dies in {dead:,}",
+                      f"plan {len(tree.plan())} moves" + (", reaches the goal" if tree.reached_goal
+                                                          else ", no way to the goal")]
+        stats["lines"] = lines
+        stats["banner"] = "CLEARED!" if info.cleared else None
+        show(lines, tree, stats["banner"])
 
     if args.plan:
         result = replay(game, PlayResult.load(args.plan), on_frame=on_frame)
@@ -153,8 +164,14 @@ def main():
     if result.cleared and drawing:
         for _ in range(int(args.outro * NES_FPS)):
             game.frame(0)
-            show(stats["text"])
+            level_map.add_frame(game.screen(), game.info().screen_left)
+            show(stats["lines"], stats["tree"], stats["banner"])
 
+    if map_path and level_map.moves:
+        Path(map_path).parent.mkdir(parents=True, exist_ok=True)
+        level_map.image(f"A* on World {world}-{stage}: where it had to think "
+                        "(brighter = more futures tried there)").save(map_path)
+        print(f"saved the level map to {map_path}")
     if viewer is not None:
         viewer.close()
     if recorder is not None:

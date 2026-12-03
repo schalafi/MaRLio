@@ -33,7 +33,7 @@ flowchart TB
     subgraph search["marlio/agents/search/ (this folder)"]
         game["game.py: Game<br/>boots the ROM at a chosen level,<br/>save() / load() savestates,<br/>reads Mario's x, y, death, flag from RAM"]
         actions["actions.py<br/>6 button combos, held 4 frames"]
-        display["display.py: SearchDisplay<br/>draws a tree's trajectories<br/>over the screen"]
+        display["display.py: SearchDisplay, LevelMap<br/>game + search tree + difficulty strip;<br/>end-of-level map"]
         subgraph astar["astar/"]
             planner["planner.py: AStarPlanner<br/>one search from one moment"]
             agent["agent.py: play_level / replay<br/>search, play 1 move, repeat"]
@@ -109,9 +109,14 @@ a pit death once Mario has fallen off the screen, 10-15 frames later; until
 then such a future looks great to the search (it moved right!). `Game`
 marks Mario dead once his sprite is below ground level.
 
-**Shared drawing.** Every node keeps the trajectory Mario followed to reach
-it, so the picture is the same for any tree search: `display.py` will draw
-MCTS and Go-Explore too.
+**Show the tree, not the path.** The first version drew each future's
+trajectory over the game; it looked like a tangle and didn't show how hard
+a move was. A search explores a tree of futures, and in Mario many of them
+share a spot on screen (same place, different speed or timing), so the
+picture is now the tree itself beside the game, a bar per move for how many
+futures it needed, and a level map at the end. Nodes only need `parent`,
+`depth`, `status` and `info`, so `display.py` will draw MCTS and
+Go-Explore too.
 
 **Recording like NEAT.** Same `VideoRecorder` and `LiveViewer`
 (`marlio/video.py`): 60 fps at real game speed, AAC sound, and 10 s of play
@@ -122,6 +127,6 @@ after the flag (`--outro`).
 1. Make a subfolder (`mcts/`, `goexplore/`) with its own README explaining
    the idea, like `astar/README.md`.
 2. Use `Game` for the emulator and `ACTIONS` for the menu.
-3. Give tree nodes `parent`, `trail` and `status` so `SearchDisplay` can
+3. Give tree nodes `parent`, `depth`, `status` and `info` so `SearchDisplay` can
    draw them, and a `scripts/play_<name>.py` that copies the recording and
    outro parts of `play_astar.py`.

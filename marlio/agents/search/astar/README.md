@@ -63,23 +63,43 @@ replaying the buttons).
 
 ## Reading the picture
 
-![A* searching over World 1-1](../../../../docs/images/astar-1-1.png)
+![A* on World 1-1: the game, the search tree and the difficulty strip](../../../../docs/images/astar-1-1.png)
 
-- **thin white lines**: futures A\* played out. Each one is the real path
-  Mario would take, frame by frame.
-- **red lines with an x**: futures where Mario dies.
-- **white dots**: the frontier, futures not grown yet.
-- **thick yellow line**: the plan. Mario plays its first 4 frames, then A\*
-  searches again.
-- **dashed yellow line**: the goal (right edge of the screen).
-- The box: nodes tried for this move, dead ends, plan length.
+A\* doesn't search the level's map: it searches a **tree of futures**.
+The root is the game now, each branch is one button combo held for 4
+frames, each node is the game after those combos. So that is what the
+window shows, next to the game:
+
+- **Right, the search tree** that chose the current move. Left is now,
+  right is later, one column per combo.
+  - blue: explored (A\* grew this node: tried all 6 combos from it)
+  - grey-blue: reused, the rest of the previous move's plan, tried first
+  - green: the frontier, futures made but not grown yet
+  - red with an x: Mario dies
+  - yellow: the plan A\* picked. Mario plays its first combo, then searches again.
+- **Left, the game**, with the search's goal as a dashed line (the right
+  edge of the screen).
+- **Bottom, how hard each move was**: one bar per move, as tall as the
+  number of futures it tried (log scale), newest on the right. Red means
+  no future reached the goal and A\* took the one that got furthest.
+
+On open ground the tree is one straight dive with short side branches: A\*
+guessed right first time. In front of the tall pipes it fans out into
+hundreds of futures, and the bars jump from tens to thousands.
 
 With `--explain N`, before each move whose search tried at least N
-futures the game pauses for 3 seconds and the tree grows again on screen
-in the order A\* explored it, so you can watch it try the obvious path,
-hit the obstacle, and fan out until it finds the way round. (The game is
-silent during the pause.) Use it with `--fresh`, otherwise most searches
-reuse the previous plan and are tiny.
+futures the game pauses for 3 seconds and the tree grows on screen in the
+order A\* made it, so you can watch it try the obvious dive, fail, and fan
+out until something gets through. (The game is silent during the pause.)
+Use it with `--fresh`, otherwise most searches reuse the previous plan and
+are tiny.
+
+At the end of the level, a **level map** is saved next to the video
+(`--map`, default `<video>.map.png`): the whole level with a heat map of
+every spot Mario reached in any future A\* tried, and the same bars placed
+where each move was made.
+
+![Where A* had to think on 1-1](../../../../docs/images/astar-1-1-map.png)
 
 ## Results
 
@@ -116,6 +136,7 @@ with `--plan` (instant, frame-exact).
 | `--commit` | 1 | moves played per search |
 | `--fresh` | off | don't reuse the last plan (slower, shows whole searches) |
 | `--explain N` | off | pause and grow the tree for searches of N+ nodes |
+| `--map PNG` | next to the video | the level map of where A\* searched |
 | `--record`, `--no-sound`, `--fps`, `--outro` | | as in `play_neat.py`: .mp4 with sound, 10 s after the flag |
 
 ## Limits

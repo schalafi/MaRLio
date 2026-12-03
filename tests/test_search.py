@@ -11,7 +11,7 @@ pytest.importorskip("stable_retro")
 
 from marlio.agents.search.astar.agent import PlayResult, replay  # noqa: E402
 from marlio.agents.search.astar.planner import AStarPlanner  # noqa: E402
-from marlio.agents.search.display import SearchDisplay  # noqa: E402
+from marlio.agents.search.display import LevelMap, PartialTree, SearchDisplay, tree_layout  # noqa: E402
 from marlio.agents.search.game import Game, area_for  # noqa: E402
 
 RUN_RIGHT = 0x80 | 0x02
@@ -73,10 +73,32 @@ def test_saved_astar_run_clears_1_1(game):
     assert json.loads(TRAINED.read_text())["algorithm"] == "astar"
 
 
-def test_display_draws_the_tree_over_an_enlarged_screen(game):
+def test_display_draws_game_tree_and_difficulty_strip(game):
     game.load(game.start)
     tree = AStarPlanner(game, budget=200).search()
-    frame = SearchDisplay(scale=2).draw(game.screen(), game.info().screen_left, tree, ["A*"])
-    assert frame.shape == (448, 480, 3)
-    plain = SearchDisplay(scale=2).draw(game.screen(), 0)
-    assert not np.array_equal(frame, plain)
+    display = SearchDisplay(scale=2, budget=200)
+    frame = display.draw(game.screen(), game.info().screen_left, tree, ["A*"])
+    assert frame.shape == (display.size[1], display.size[0], 3)
+    assert display.history == [(len(tree.nodes) - 1, tree.reached_goal)]
+    display.draw(game.screen(), 0, tree)  # same tree, same move: counted once
+    display.draw(game.screen(), 0, PartialTree(tree.nodes[:5], tree.goal_x))  # an --explain step: not a move
+    assert len(display.history) == 1
+
+
+def test_tree_layout_puts_parents_between_their_children(game):
+    game.load(game.start)
+    tree = AStarPlanner(game, budget=200).search()
+    rows = tree_layout(tree.nodes)
+    kept = [node for node in tree.nodes if node.status != "duplicate"]
+    assert len(rows) == len(kept)
+    for node in kept[1:]:
+        assert rows[id(node)][0] == rows[id(node.parent)][0] + 1
+
+
+def test_level_map_draws_the_level_with_the_searches(game):
+    game.load(game.start)
+    level_map = LevelMap(budget=200)
+    level_map.add_frame(game.screen(), game.info().screen_left)
+    level_map.add_search(AStarPlanner(game, budget=200).search())
+    image = level_map.image()
+    assert image.width >= 2 * 240 and level_map.counts
