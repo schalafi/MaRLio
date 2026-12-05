@@ -71,7 +71,8 @@ scripts/
   plot_neat_progress.py chart a training run's progress
   record_generations.py one clip per generation of a training run, plus a progress montage
   animate_network.py    animations of the network on its own: its parts, and how it evolves
-  play_astar.py         watch A* search and play a level, its search tree drawn on top; --record (with sound)
+  play_astar.py         watch A* search and play a level, its search tree beside the game; --record (with sound)
+  compare_search.py     breadth-first, Dijkstra, greedy, A* and weighted A* from the same moment, side by side
 trained/
   neat-1-1.json         a network that clears World 1-1
   neat-1-1-generations/ the best network of every generation, two seeds (see its README)
@@ -95,6 +96,7 @@ matches what it needs to see.
 4. [Inside the network that clears World 1-1](marlio/agents/neat/inside-the-network.md)
 5. [Search algorithms: A\*, MCTS, Go-Explore](marlio/agents/search/README.md) (plan, architecture diagram, design decisions)
 6. [A\* on the emulator](marlio/agents/search/astar/README.md)
+7. [A\* explained: Mario as a search problem, and A\* vs uninformed search](marlio/agents/search/astar/concepts.md)
 
 ## Train MarI/O
 

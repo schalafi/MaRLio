@@ -72,7 +72,8 @@ class Node:
     # Mario's (level x, screen y) after every frame from the parent to here,
     # so the visualization draws the real curve of each jump.
     trail: list[tuple[int, int]] = field(default_factory=list)
-    status: str = "open"             # open, expanded, dead, goal
+    status: str = "open"             # open, expanded, dead, duplicate, goal
+    expanded_at: int = -1            # when it was grown: 0 for the first node grown, 1 next, ...
 
     @property
     def f(self) -> float:
@@ -101,6 +102,15 @@ class SearchResult:
         return [node.action for node in self.best.path()]
 
 
+# The order each search strategy grows the frontier in. A* and the others
+# are the same loop; only this order differs (see concepts.md):
+#   bfs     breadth-first: oldest node first (fewest moves from now)
+#   ucs     uniform-cost (Dijkstra): cheapest g first (fewest frames so far)
+#   greedy  greedy best-first: smallest h first (looks closest to the goal)
+#   astar   A*: smallest f = g + w * h first
+MODES = ("bfs", "ucs", "greedy", "astar")
+
+
 class AStarPlanner:
     """Plans Mario's next moves with A* over savestates.
 
@@ -109,17 +119,33 @@ class AStarPlanner:
     pixels; None (the default) puts it at the right edge of the screen, as
     Baumgarten did: far enough to see every pit and enemy coming, and the
     whole search stays on screen where you can watch it. ``weight``: the
-    ``w`` of weighted A*.
+    ``w`` of weighted A*. ``mode``: the search strategy, A* by default; the
+    uninformed ones (``bfs``, ``ucs``) and ``greedy`` are there to compare
+    against (``scripts/compare_search.py``).
     """
 
     def __init__(self, game: Game, budget: int = 2000, horizon: int | None = None, weight: float = 2.0,
-                 actions: tuple[tuple[str, int], ...] = ACTIONS, frames_per_action: int = FRAMES_PER_ACTION):
+                 actions: tuple[tuple[str, int], ...] = ACTIONS, frames_per_action: int = FRAMES_PER_ACTION,
+                 mode: str = "astar"):
+        if mode not in MODES:
+            raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
+        self.mode = mode
         self.game = game
         self.budget = budget
         self.horizon = horizon
         self.weight = weight
         self.actions = [byte for _, byte in actions]
         self.frames = frames_per_action
+
+    def _priority(self, node: Node, order: int) -> tuple:
+        """The frontier's sort key: the smallest is grown next. Ties: the newest node."""
+        if self.mode == "bfs":
+            return (order,)
+        if self.mode == "ucs":
+            return (node.g, -order)
+        if self.mode == "greedy":
+            return (node.h, -order)
+        return (node.f, -order)
 
     def _h(self, info: MarioInfo, goal_x: int) -> float:
         if info.cleared:
@@ -213,8 +239,8 @@ class AStarPlanner:
             goal_x = info.x + self.horizon
         root = Node(state, info, 0.0, self._h(info, goal_x), trail=[(info.x, info.y)])
         nodes = [root]
-        counter = itertools.count()     # breaks ties: the newest (deepest) node first
-        frontier: list[tuple[float, int, Node]] = [(root.f, -next(counter), root)]
+        counter = itertools.count()     # the order nodes joined the frontier
+        frontier: list[tuple[tuple, int, Node]] = [(self._priority(root, 0), next(counter), root)]
         seen: dict[tuple, float] = {}
         best, goal = root, None
 
@@ -231,7 +257,8 @@ class AStarPlanner:
             elif child.status == "open":
                 if better(child, best):
                     best = child
-                heapq.heappush(frontier, (child.f, -next(counter), child))
+                order = next(counter)
+                heapq.heappush(frontier, (self._priority(child, order), order, child))
                 return True
             return False
 
@@ -248,6 +275,7 @@ class AStarPlanner:
         while goal is None and frontier and len(nodes) < self.budget:
             _, _, parent = heapq.heappop(frontier)
             parent.status = "expanded"
+            parent.expanded_at = expanded
             expanded += 1
             for action in self.actions:
                 add(self._child(parent, action, goal_x, seen))

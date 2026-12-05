@@ -102,3 +102,18 @@ def test_level_map_draws_the_level_with_the_searches(game):
     level_map.add_search(AStarPlanner(game, budget=200).search())
     image = level_map.image()
     assert image.width >= 2 * 240 and level_map.counts
+
+
+def test_strategies_agree_on_the_moment_but_not_the_effort(game):
+    """A* finds the shortest plan the uninformed searches would find, growing fewer nodes."""
+    from marlio.agents.search.compare import STRATEGIES, results_table, run_strategies
+
+    game.load(game.start)
+    game.step(RUN_RIGHT, 100)  # just before the first goomba
+    runs = {run.strategy.key: run for run in run_strategies(game, game.save(), budget=3000)}
+    astar, bfs = runs["astar"], runs["bfs"]
+    assert astar.found and runs["wastar"].found and runs["greedy"].found
+    if bfs.found:  # if breadth-first gets there, A* matches its plan length with less work
+        assert astar.plan_frames == bfs.plan_frames and astar.result.expanded < bfs.result.expanded
+    assert runs["greedy"].plan_frames >= astar.plan_frames
+    assert len(results_table(list(runs.values())).splitlines()) == 2 + len(STRATEGIES)

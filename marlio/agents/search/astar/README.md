@@ -13,6 +13,10 @@ uv run python scripts/play_astar.py --fresh --explain 500 --record videos/astar-
 uv run python scripts/play_astar.py --plan trained/astar-1-1.json    # replay, no search
 ```
 
+New to A\*? [concepts.md](concepts.md) explains what kind of problem Mario
+is, and what A\* adds over breadth-first, Dijkstra and greedy search, with a
+side-by-side video of all of them searching from the same moment.
+
 ## The idea
 
 A\* is the classic shortest-path algorithm (Hart, Nilsson & Raphael, 1968),
