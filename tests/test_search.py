@@ -1,0 +1,119 @@
+"""The search algorithms' savestate game, A* planner, replay and drawing."""
+
+import gc
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("stable_retro")
+
+from marlio.agents.search.astar.agent import PlayResult, replay  # noqa: E402
+from marlio.agents.search.astar.planner import AStarPlanner  # noqa: E402
+from marlio.agents.search.display import LevelMap, PartialTree, SearchDisplay, tree_layout  # noqa: E402
+from marlio.agents.search.game import Game, area_for  # noqa: E402
+
+RUN_RIGHT = 0x80 | 0x02
+TRAINED = Path(__file__).parent.parent / "trained" / "astar-1-1.json"
+
+
+@pytest.fixture(scope="module")
+def game():
+    # stable-retro allows one emulator per process: share it, and free it after.
+    game = Game(1, 1)
+    yield game
+    game.close()
+    gc.collect()
+
+
+def test_area_for_matches_gym_super_mario_bros():
+    assert area_for(1, 1) == 1
+    assert area_for(1, 2) == 3  # 1-2 starts after the short walk-in area
+    assert area_for(3, 2) == 2
+
+
+def test_game_starts_where_gym_super_mario_bros_does(game):
+    game.load(game.start)
+    info = game.info()
+    assert (info.x, info.y, info.dead, info.cleared) == (40, 176, False, False)
+    assert game.screen().shape == (224, 240, 3)
+
+
+def test_savestates_replay_exactly(game):
+    game.load(game.start)
+    first = [(i.x, i.y) for i in game.step(RUN_RIGHT, 90)]
+    game.load(game.start)
+    again = [(i.x, i.y) for i in game.step(RUN_RIGHT, 90)]
+    assert first == again and first[-1][0] > 150
+
+
+def test_running_into_the_first_goomba_dies(game):
+    game.load(game.start)
+    assert any(info.dead for info in game.step(RUN_RIGHT, 400))
+
+
+def test_astar_finds_a_path_past_the_first_goomba(game):
+    game.load(game.start)
+    game.step(RUN_RIGHT, 100)  # close to the goomba
+    result = AStarPlanner(game).search()
+    assert result.reached_goal
+    plan = result.plan()
+    game.load(result.root.state)
+    infos = [info for action in plan for info in game.step(action, 4)]
+    assert not any(info.dead for info in infos)
+    assert infos[-1].x >= result.goal_x
+
+
+def test_saved_astar_run_clears_1_1(game):
+    plan = PlayResult.load(TRAINED)
+    assert plan.cleared
+    result = replay(game, plan)
+    assert result.cleared and result.frames == plan.frames
+    assert json.loads(TRAINED.read_text())["algorithm"] == "astar"
+
+
+def test_display_draws_game_tree_and_difficulty_strip(game):
+    game.load(game.start)
+    tree = AStarPlanner(game, budget=200).search()
+    display = SearchDisplay(scale=2, budget=200)
+    frame = display.draw(game.screen(), game.info().screen_left, tree, ["A*"])
+    assert frame.shape == (display.size[1], display.size[0], 3)
+    assert display.history == [(len(tree.nodes) - 1, tree.reached_goal)]
+    display.draw(game.screen(), 0, tree)  # same tree, same move: counted once
+    display.draw(game.screen(), 0, PartialTree(tree.nodes[:5], tree.goal_x))  # an --explain step: not a move
+    assert len(display.history) == 1
+
+
+def test_tree_layout_puts_parents_between_their_children(game):
+    game.load(game.start)
+    tree = AStarPlanner(game, budget=200).search()
+    rows = tree_layout(tree.nodes)
+    kept = [node for node in tree.nodes if node.status != "duplicate"]
+    assert len(rows) == len(kept)
+    for node in kept[1:]:
+        assert rows[id(node)][0] == rows[id(node.parent)][0] + 1
+
+
+def test_level_map_draws_the_level_with_the_searches(game):
+    game.load(game.start)
+    level_map = LevelMap(budget=200)
+    level_map.add_frame(game.screen(), game.info().screen_left)
+    level_map.add_search(AStarPlanner(game, budget=200).search())
+    image = level_map.image()
+    assert image.width >= 2 * 240 and level_map.counts
+
+
+def test_strategies_agree_on_the_moment_but_not_the_effort(game):
+    """A* finds the shortest plan the uninformed searches would find, growing fewer nodes."""
+    from marlio.agents.search.compare import STRATEGIES, results_table, run_strategies
+
+    game.load(game.start)
+    game.step(RUN_RIGHT, 100)  # just before the first goomba
+    runs = {run.strategy.key: run for run in run_strategies(game, game.save(), budget=3000)}
+    astar, bfs = runs["astar"], runs["bfs"]
+    assert astar.found and runs["wastar"].found and runs["greedy"].found
+    if bfs.found:  # if breadth-first gets there, A* matches its plan length with less work
+        assert astar.plan_frames == bfs.plan_frames and astar.result.expanded < bfs.result.expanded
+    assert runs["greedy"].plan_frames >= astar.plan_frames
+    assert len(results_table(list(runs.values())).splitlines()) == 2 + len(STRATEGIES)

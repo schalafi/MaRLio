@@ -53,6 +53,12 @@ marlio/
     random_agent.py
     neat/           MarI/O's NEAT: genomes, species, network, overlay
                     (inside-the-network.md explains the trained network)
+    search/         search algorithms on emulator savestates (README.md: plan + diagram)
+      game.py         stable-retro game with save()/load() at any moment
+      display.py      draws a search tree over the game
+      astar/          A* that re-plans every 4 frames (clears 1-1, 1-4, 2-1)
+      mcts/           planned
+      goexplore/      planned
   video.py        live window at game speed, and .mp4 recording
   sound.py        the game's sound for recordings (stable-retro in lockstep with nes-py)
 scripts/
@@ -65,9 +71,12 @@ scripts/
   plot_neat_progress.py chart a training run's progress
   record_generations.py one clip per generation of a training run, plus a progress montage
   animate_network.py    animations of the network on its own: its parts, and how it evolves
+  play_astar.py         watch A* search and play a level, its search tree beside the game; --record (with sound)
+  compare_search.py     breadth-first, Dijkstra, greedy, A* and weighted A* from the same moment, side by side
 trained/
   neat-1-1.json         a network that clears World 1-1
   neat-1-1-generations/ the best network of every generation, two seeds (see its README)
+  astar-1-1.json, ...   the buttons A* played to clear 1-1, 1-4 and 2-1 (replay with play_astar.py --plan)
 docs/
   01-environment-and-inputs.md   step 1 explained
   02-neat.md                     step 2 explained
@@ -85,6 +94,9 @@ matches what it needs to see.
 2. [Evolving a network with NEAT](docs/02-neat.md)
 3. [Watching the network think, and recording it](docs/03-overlay-and-recording.md)
 4. [Inside the network that clears World 1-1](marlio/agents/neat/inside-the-network.md)
+5. [Search algorithms: A\*, MCTS, Go-Explore](marlio/agents/search/README.md) (plan, architecture diagram, design decisions)
+6. [A\* on the emulator](marlio/agents/search/astar/README.md)
+7. [A\* explained: Mario as a search problem, and A\* vs uninformed search](marlio/agents/search/astar/concepts.md)
 
 ## Train MarI/O
 
@@ -106,6 +118,20 @@ python scripts/record_generations.py trained/neat-1-1-generations/seed0/genomes 
 ```
 
 ![The trained network playing, with its network drawn on top](docs/images/network-overlay.png)
+
+## Watch A\* search
+
+Needs stable-retro (`uv sync --extra sound`). See
+[marlio/agents/search/astar/README.md](marlio/agents/search/astar/README.md).
+
+```bash
+python scripts/play_astar.py                                   # World 1-1, live
+python scripts/play_astar.py --fresh --explain 500             # pause and show big searches growing
+python scripts/play_astar.py --level 2-1 --record videos/astar-2-1.mp4 --no-render   # .mp4 with sound
+python scripts/play_astar.py --plan trained/astar-1-1.json     # replay a saved run, no search
+```
+
+![A* searching over World 1-1](docs/images/astar-1-1.png)
 
 ## Tests
 
