@@ -117,3 +117,24 @@ def test_strategies_agree_on_the_moment_but_not_the_effort(game):
         assert astar.plan_frames == bfs.plan_frames and astar.result.expanded < bfs.result.expanded
     assert runs["greedy"].plan_frames >= astar.plan_frames
     assert len(results_table(list(runs.values())).splitlines()) == 2 + len(STRATEGIES)
+
+
+def test_frontier_replay_matches_the_search_and_draws(game):
+    """The animation's queue pops nodes in the order A* grew them, and f in pixels is 3x the planner's."""
+    from marlio.agents.search.frontier import FrontierAnimation, expansions
+
+    game.load(game.start)
+    game.step(RUN_RIGHT, 100)
+    result = AStarPlanner(game, weight=2.0).search()
+    steps = expansions(result)
+    assert len(steps) == result.expanded
+    assert [step.node.expanded_at for step in steps] == list(range(result.expanded))
+    for step in steps:
+        assert step.node not in step.after and step.before[0] is step.node
+    anim = FrontierAnimation(result, game.screen(), result.root.info.screen_left, 2.0, "test", size=(960, 540))
+    for node in result.nodes:
+        if not node.info.cleared:
+            assert anim.f(node) == round(3 * node.f)
+    frame = anim.frame(0, "child", 3, narration="hello")
+    assert frame.shape == (540, 960, 3)
+    assert anim.frame(len(steps) - 1, "push", plan=True).shape == (540, 960, 3)

@@ -17,6 +17,24 @@ New to A\*? [concepts.md](concepts.md) explains what kind of problem Mario
 is, and what A\* adds over breadth-first, Dijkstra and greedy search, with a
 side-by-side video of all of them searching from the same moment.
 
+### Watching A\* step by step
+
+`scripts/animate_frontier.py` replays one real search slowly enough to
+follow every decision: pop the node with the smallest `f` from the queue,
+try the 6 combos from it one at a time (each child is queued, pruned
+because Mario dies, dropped as a duplicate, or the goal), then push the
+survivors into the queue. All numbers are in pixels: `g` = frames x 3
+(+360 if hurt), `h` = `goal_x - x`, `f = g + 2h`, which is the planner's
+own `f` times 3, so the order is exactly A\*'s. The first steps are shown
+in full, then it speeds up to the goal, and Mario plays the plan with sound.
+
+```bash
+uv run python scripts/animate_frontier.py                               # the tall pipe (269 steps)
+uv run python scripts/animate_frontier.py --at-x 2000 --where ", next to three Goombas"   # children die
+```
+
+![One step of A*: the node being expanded, its 6 children and the queue](../../../../docs/images/astar-frontier-step.png)
+
 ## The idea
 
 A\* is the classic shortest-path algorithm (Hart, Nilsson & Raphael, 1968),
