@@ -17,6 +17,24 @@ New to A\*? [concepts.md](concepts.md) explains what kind of problem Mario
 is, and what A\* adds over breadth-first, Dijkstra and greedy search, with a
 side-by-side video of all of them searching from the same moment.
 
+### A\* for everyone: futures and f = g + h
+
+`scripts/explain_futures.py` is the explainer for a general audience.
+Every choice leads to *another future* (a real state of the game), shown
+as a ghost Mario on the game and as a card with that state's picture.
+Each future gets a two-colour bar, f = g + h in seconds: g the time spent
+getting there, h the best-case time still needed. A\* explores the
+smallest f first, and goes back to a future it set aside when that one
+becomes the smallest. Steps are half a second here (not 4 frames) so the
+futures really differ; the rest is the real planner.
+
+```bash
+uv run python scripts/explain_futures.py                 # first Goomba, then a pipe, ~2 min
+uv run python scripts/explain_futures.py --scene goomba  # just the first scene
+```
+
+![Six futures, each scored with f = g + h](../../../../docs/images/astar-futures-score.png)
+
 ### Watching A\* step by step
 
 `scripts/animate_frontier.py` replays one real search slowly enough to
