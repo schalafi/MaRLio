@@ -47,6 +47,10 @@ SCREEN_CROP = 8
 _PAGE, _X, _Y_PIXEL, _Y_VIEWPORT = 0x6D, 0x86, 0xCE, 0xB5
 _SCREEN_LEFT_PAGE, _SCREEN_LEFT_X = 0x71A, 0x71C
 _PLAYER_STATE = 0x0E        # 0x06 dead, 0x0B dying, 0x08 normal
+# Going into a pipe: Mario walks or sinks into it, then the game moves him to
+# another area (1-2's exit pipe leads outside, to the flag). His x stops
+# meaning progress until he comes out, so the search counts the way in as a goal.
+_INTO_PIPE_SIDEWAYS, _INTO_PIPE_DOWN = 0x02, 0x03
 # Standing on the ground, Mario's top is at y 176 (small) or 160 (big); his
 # top below this line means he's inside a pit. The game only notices once
 # he has fallen off the screen, 10-15 frames later, but by then nothing
@@ -82,6 +86,7 @@ class MarioInfo:
     power: int        # 0 small, 1 big, 2 fire
     dead: bool        # dying, dead, or falling into a pit (doomed)
     cleared: bool     # reached the flag (or Bowser's axe)
+    piping: bool = False  # going into a pipe (sideways or down): the level continues elsewhere
 
     @property
     def screen_x(self) -> int:
@@ -134,6 +139,7 @@ class Game:
             dead=bool(ram[_PLAYER_STATE] in (0x06, 0x0B) or ram[_Y_VIEWPORT] > 1
                       or (ram[_Y_VIEWPORT] == 1 and ram[_Y_PIXEL] > _PIT_Y and ram[_PLAYER_STATE] == 0x08)),
             cleared=bool(stage_over or ram[_GAME_MODE] == 2),
+            piping=bool(ram[_PLAYER_STATE] in (_INTO_PIPE_SIDEWAYS, _INTO_PIPE_DOWN)),
         )
 
     # -- playing ----------------------------------------------------------

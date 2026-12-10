@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from marlio.agents.search.astar.planner import AStarPlanner, SearchResult
+from marlio.agents.search.astar.planner import AStarPlanner, SearchResult, explore_cell
 from marlio.agents.search.game import Game, MarioInfo
 
 # Called after every frame played for real, with the search that chose it
@@ -70,7 +70,7 @@ def _play(game: Game, action: int, frames: int, result: PlayResult, search: Sear
 
 def play_level(planner: AStarPlanner, commit: int = 1, max_frames: int = 400 * 24, reuse_plan: bool = True,
                on_frame: OnFrame | None = None, on_search: Callable[[SearchResult], None] | None = None,
-               ) -> PlayResult:
+               stuck_moves: int = 60) -> PlayResult:
     """Play the planner's level from the start, searching before every move.
 
     ``commit``: how many combos of each plan to play before searching
@@ -78,25 +78,48 @@ def play_level(planner: AStarPlanner, commit: int = 1, max_frames: int = 400 * 2
     many frames (default: the level's 400-tick clock, 24 frames per tick).
     ``reuse_plan``: start each search by trying what is left of the
     previous plan (much faster). Off, every search starts from nothing,
-    which shows A* at work better.
+    which shows A* at work better. ``stuck_moves``: after this many moves
+    without getting further right (and no way to the goal), head for the
+    least-visited spot the search reached and play its whole path, to get
+    out of dead ends (0: never).
     """
     game = planner.game
     game.load(game.start)
     result = PlayResult(game.world, game.stage, planner.frames)
     plan: list[int] = []
+    visits: dict[tuple[int, int], int] = {}
+    best_x, since_best = -1, 0
+
+    def count(game, info, search):
+        visits[explore_cell(info)] = visits.get(explore_cell(info), 0) + 1
+        if on_frame is not None:
+            on_frame(game, info, search)
+
     while result.frames < max_frames:
         now = game.save()
         search = planner.search(now, seed=plan if reuse_plan else None)
         result.nodes += len(search.nodes)
         if on_search is not None:
             on_search(search)
+        moves = commit
+        x = game.info().x
+        if x > best_x or game.info().piping:
+            best_x, since_best = x, 0
+        else:
+            since_best += 1
         plan = search.plan() or [0]     # no move survives: let go and hope
+        if stuck_moves and since_best >= stuck_moves and not search.reached_goal:
+            target = planner.explore(search, visits)
+            if target is not None:
+                search.best = target
+                plan = search.plan()
+                moves = len(plan)       # go all the way there before searching again
         game.load(now)
-        for action in plan[:commit]:
+        for action in plan[:moves]:
             result.actions.append(action)
-            if _play(game, action, planner.frames, result, search, on_frame):
+            if _play(game, action, planner.frames, result, search, count):
                 return result
-        plan = plan[commit:]            # the next search tries the rest first
+        plan = plan[moves:]             # the next search tries the rest first
     return result
 
 

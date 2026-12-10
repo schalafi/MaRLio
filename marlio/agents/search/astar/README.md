@@ -147,15 +147,19 @@ where each move was made.
 |---|---|---|---|---|
 | 1-1 | cleared | 19.7 s | 25,863 | 53 s |
 | 1-1 (`--fresh`) | cleared | 19.7 s | 63,977 | 118 s |
-| 1-2 | not cleared: stuck, stopped after 28 min | | | |
+| 1-2 | cleared (through the exit pipe, out to the flag) | 21.1 s | 18,513 | 41 s |
 | 1-3 | dies at x ~600 (the treetop jumps) | | | |
 | 1-4 | cleared (reaches the axe) | 13.1 s | 5,837 | 19 s |
 | 2-1 | cleared (the piranha pipe that stopped NEAT) | 26.2 s | 201,164 | 289 s |
 
 Compute is on one core of the cloud sandbox, with three runs sharing a
-4-core machine. 1-2 and 1-3 are the next things to look at: 1-2 has the
-pipe entrance and ceiling, 1-3 has jumps between treetops where a
-screen-wide goal often sits over the void.
+4-core machine. 1-2 used to get stuck at its exit: the level goes on
+through a sideways pipe, and walking into it sends x to 0 for a moment
+before Mario comes out at the flag, so A\* never chose it. Now going into
+a pipe counts as reaching the goal, and when Mario makes no progress for
+60 moves he heads for the least-visited spot the search reached
+(`play_level(stuck_moves=...)`), a small dose of Go-Explore. 1-3 is next:
+jumps between treetops where a screen-wide goal often sits over the void.
 
 For comparison, NEAT needed 67 generations (about 40 minutes on 4 cores)
 for 1-1. A\* learns nothing though: it is only as good as its search on
@@ -163,7 +167,7 @@ that day, and it needs the emulator's savestates, which a human or a
 network playing normally doesn't have.
 
 The button list is saved in `runs/astar-<level>.json`. The runs above are in
-`trained/astar-1-1.json`, `astar-1-4.json` and `astar-2-1.json`; replay one
+`trained/astar-1-1.json`, `astar-1-2.json`, `astar-1-4.json` and `astar-2-1.json`; replay one
 with `--plan` (instant, frame-exact).
 
 ## Settings

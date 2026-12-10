@@ -54,6 +54,14 @@ PROBES = (_R | _B, 0, _L | _B, _R | _B | _A)
 PROBE_FRAMES = 40
 FALLBACK_CANDIDATES = 20
 
+# Exploring when stuck: positions on a grid this many px wide.
+EXPLORE_CELL = 16
+
+
+def explore_cell(info: MarioInfo) -> tuple[int, int]:
+    return info.x // EXPLORE_CELL, info.y // EXPLORE_CELL
+
+
 # RAM: horizontal and vertical speed, the "in the air" state.
 _X_SPEED, _Y_SPEED, _FLOAT_STATE = 0x57, 0x9F, 0x1D
 
@@ -181,7 +189,9 @@ class AStarPlanner:
             return child
         seen[key] = g
         child.state = game.save()
-        if step.cleared:
+        if step.cleared or step.piping:
+            # Into a pipe counts as reaching the goal: the level goes on
+            # wherever the pipe leads, and the next search starts from there.
             child.status = "goal"
         elif step.x >= goal_x:
             # Past the goal line, but maybe in mid-air over a pit: only a
@@ -219,6 +229,23 @@ class AStarPlanner:
         # promising, so the next search starts from somewhere new.
         candidates = [entry for entry in frontier if entry[2] is not root]
         return min(candidates)[2] if candidates else root
+
+    def explore(self, result: SearchResult, visits: dict[tuple[int, int], int]) -> Node | None:
+        """When Mario is stuck: the future that reaches the least-visited spot (and survives).
+
+        A* heads right, so in front of a dead end (1-2's exit, a pipe that
+        must be entered from below) it keeps trying the same few spots. This
+        picks somewhere new instead, the way Go-Explore does: positions on a
+        grid of ``EXPLORE_CELL`` px, counted every frame Mario really played.
+        Ties go to the deeper (further) future.
+        """
+        root = result.root
+        candidates = [node for node in result.nodes if node.parent is not None and node.state]
+        candidates.sort(key=lambda node: (visits.get(explore_cell(node.info), 0), -node.depth))
+        for node in candidates[:FALLBACK_CANDIDATES]:
+            if explore_cell(node.info) != explore_cell(root.info) and self._survives(node):
+                return node
+        return None
 
     def search(self, state: bytes | None = None, seed: list[int] | None = None) -> SearchResult:
         """Search from ``state`` (default: the game as it is now).
