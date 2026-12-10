@@ -6,7 +6,7 @@ idea, with pictures:
 
 * every child of a node is **another future**: a real game state, made by
   playing one button combo from the parent's savestate. It is drawn twice:
-  as a *ghost* Mario on the game (where that future puts him) and as a card
+  as a *ghost* Mario on the game (with a numbered arrow from Mario now) and as a card
   with a picture of that state;
 * every future gets a score **f = g + h**, drawn as a two-colour bar:
   ``g`` (orange) the time already spent getting there, ``h`` (blue) the
@@ -160,11 +160,8 @@ class FuturesExplainer:
             box = draw.textbbox((gx - 6 * z, 40 * z), "goal", font=self.font, anchor="ra")
             draw.rectangle([box[0] - 6, box[1] - 4, box[2] + 6, box[3] + 4], fill=(0, 0, 0, 200))
             draw.text((gx - 6 * z, 40 * z), "goal", font=self.font, fill=(255, 214, 0), anchor="ra")
+        arrows = []
         for kid in kids:
-            colour = DEAD if kid.status == "dead" else ACTION_COLOURS[kid.action]
-            start = parent.trail[-1]
-            points = [((x - left - SCREEN_CROP + 8) * z, (y - SCREEN_CROP + 16) * z) for x, y in [start, *kid.trail]]
-            draw.line(points, fill=colour + (200,), width=max(2, round(z * 0.8)))
             screen = self.screens.get(id(kid))
             if screen is None:
                 continue
@@ -185,7 +182,64 @@ class FuturesExplainer:
             if kid is best:
                 cx, cy = px + 10 * z, py + 24 * z
                 draw.ellipse([cx - 13 * z, cy - 13 * z, cx + 13 * z, cy + 13 * z], outline=BEST, width=round(z))
+            arrows.append(kid)
+        self._arrows(draw, parent, arrows)
         return image
+
+    def _centre(self, node: Node, left: int) -> tuple[float, float]:
+        """Mario's middle in a node's state, on the enlarged picture of a screen starting at ``left``."""
+        z = self.zoom
+        return (node.info.x - left - SCREEN_CROP + 8) * z, (node.info.y - SCREEN_CROP + 24) * z
+
+    def _arrows(self, draw, parent: Node, kids: list[Node]) -> None:
+        """A numbered arrow from Mario now to each future (numbers as on the cards)."""
+        z = self.zoom
+        left = parent.info.screen_left
+        start = self._centre(parent, left)
+        badges: list[tuple[float, float]] = []
+        for kid in kids:
+            colour = DEAD if kid.status == "dead" else (MERGED if kid.status == "duplicate"
+                                                        else ACTION_COLOURS[kid.action])
+            end = self._centre(kid, left)
+            dx, dy = end[0] - start[0], end[1] - start[1]
+            length = float(np.hypot(dx, dy))
+            r = 7 * z
+            if length < 22 * z:
+                # This future ends where Mario is now: no room for an arrow, just the number beside him.
+                spots = [(end[0] + ox * z, end[1] + oy * z) for ox, oy in
+                         ((-16, -14), (16, -14), (-20, 4), (20, 4), (0, -26), (-30, -10), (30, -10))]
+                bx, by = next((p for p in spots if all(np.hypot(p[0] - ox, p[1] - oy) > 2.2 * r
+                                                       for ox, oy in badges)), spots[-1])
+                badges.append((bx, by))
+                self._badge(draw, bx, by, r, colour, kid)
+                continue
+            ux, uy = dx / length, dy / length
+            # stop short of the ghost, start clear of Mario
+            a = (start[0] + ux * 9 * z, start[1] + uy * 9 * z)
+            b = (end[0] - ux * 9 * z, end[1] - uy * 9 * z)
+            head = 6 * z
+            left_pt = (b[0] - ux * head - uy * head * 0.6, b[1] - uy * head + ux * head * 0.6)
+            right_pt = (b[0] - ux * head + uy * head * 0.6, b[1] - uy * head - ux * head * 0.6)
+            for fill, extra in (((0, 0, 0, 235), round(2 * z)), (colour + (255,), 0)):
+                draw.line([a, b], fill=fill, width=max(2, round(z * 1.1)) + extra)
+                draw.polygon([b, left_pt, right_pt], fill=fill, outline=fill)
+            # the number, on the arrow, moved along it if another badge is there already
+            for t in (0.5, 0.35, 0.65, 0.2, 0.8):
+                bx, by = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+                if all(np.hypot(bx - ox, by - oy) > 2.2 * r for ox, oy in badges):
+                    break
+            badges.append((bx, by))
+            self._badge(draw, bx, by, r, colour, kid)
+
+    def _badge(self, draw, x, y, r, colour, kid) -> None:
+        draw.ellipse([x - r, y - r, x + r, y + r], fill=colour + (255,), outline=(0, 0, 0, 255),
+                     width=max(1, round(self.zoom / 2)))
+        draw.text((x, y), str(self.number(kid)), font=self.big, fill=(15, 15, 20), anchor="mm")
+
+    @staticmethod
+    def number(node: Node) -> int:
+        """1 to 6: the combo's place in the menu, the same on the arrow and on the card."""
+        return [byte for _, byte in ACTIONS].index(node.action) + 1
 
     def _buttons(self, draw, x, y, byte) -> None:
         s = self.s
@@ -216,8 +270,12 @@ class FuturesExplainer:
         image.paste(thumb, (int(x0 + 6 * s), int(y0 + 6 * s)))
         tx = x0 + size + 20 * s
         if node.parent is not None:
-            draw.rectangle([tx, y0 + 12 * s, tx + 18 * s, y0 + 30 * s], fill=ACTION_COLOURS[node.action])
-            draw.text((tx + 28 * s, y0 + 21 * s), label, font=self.big, fill=TEXT, anchor="lm")
+            r = 15 * s
+            colour = DEAD if node.status == "dead" else (MERGED if node.status == "duplicate"
+                                                         else ACTION_COLOURS[node.action])
+            draw.ellipse([tx, y0 + 21 * s - r, tx + 2 * r, y0 + 21 * s + r], fill=colour)
+            draw.text((tx + r, y0 + 21 * s), str(self.number(node)), font=self.big, fill=(15, 15, 20), anchor="mm")
+            draw.text((tx + 2 * r + 12 * s, y0 + 21 * s), label, font=self.big, fill=TEXT, anchor="lm")
             self._buttons(draw, x1 - 128 * s, y0 + 9 * s, node.action)
         else:
             draw.text((tx, y0 + 21 * s), label, font=self.big, fill=TEXT, anchor="lm")
