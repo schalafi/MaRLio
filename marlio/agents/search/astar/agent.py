@@ -34,6 +34,7 @@ class PlayResult:
     cleared: bool = False
     died: bool = False
     nodes: int = 0                   # nodes made by all the searches together
+    rewinds: int = 0                 # times Mario died and the run went back (play_level rewind)
 
     def save(self, path: str | Path) -> None:
         path = Path(path)
@@ -70,7 +71,7 @@ def _play(game: Game, action: int, frames: int, result: PlayResult, search: Sear
 
 def play_level(planner: AStarPlanner, commit: int = 1, max_frames: int = 400 * 24, reuse_plan: bool = True,
                on_frame: OnFrame | None = None, on_search: Callable[[SearchResult], None] | None = None,
-               stuck_moves: int = 60) -> PlayResult:
+               stuck_moves: int = 60, rewind: int = 0, rewind_moves: int = 10) -> PlayResult:
     """Play the planner's level from the start, searching before every move.
 
     ``commit``: how many combos of each plan to play before searching
@@ -82,6 +83,13 @@ def play_level(planner: AStarPlanner, commit: int = 1, max_frames: int = 400 * 2
     without getting further right (and no way to the goal), head for the
     least-visited spot the search reached and play its whole path, to get
     out of dead ends (0: never).
+
+    ``rewind``: when Mario dies, go back ``rewind_moves`` moves (5 more
+    each time he dies again near the same spot), forbid the move that was
+    played there and search again, up to this many times (0: never). A real
+    player can't do this, but the run is a list of buttons replayed later,
+    so the replay is still one clean run. It gives A* backtracking over the
+    whole level, not only inside one search.
     """
     game = planner.game
     game.load(game.start)
@@ -95,9 +103,19 @@ def play_level(planner: AStarPlanner, commit: int = 1, max_frames: int = 400 * 2
         if on_frame is not None:
             on_frame(game, info, search)
 
+    # One checkpoint per decision: (state, actions so far, frames so far, best x).
+    checkpoints: list[tuple[bytes, int, int, int]] = []
+    banned: dict[int, set[int]] = {}        # actions forbidden at a decision (by moves played)
+    deaths_near: dict[int, int] = {}        # deaths per 64 px, to go back further each time
+    rewinds_left = rewind
+
     while result.frames < max_frames:
         now = game.save()
-        search = planner.search(now, seed=plan if reuse_plan else None)
+        here = len(result.actions)
+        checkpoints.append((now, here, result.frames, result.x))
+        forbid = banned.get(here, set())
+        seed = plan if reuse_plan and not (plan and plan[0] in forbid) else None
+        search = planner.search(now, seed=seed, banned=forbid)
         result.nodes += len(search.nodes)
         if on_search is not None:
             on_search(search)
@@ -108,6 +126,13 @@ def play_level(planner: AStarPlanner, commit: int = 1, max_frames: int = 400 * 2
         else:
             since_best += 1
         plan = search.plan() or [0]     # no move survives: let go and hope
+        if planner.land_goal and search.reached_goal:
+            # Don't re-plan in mid-air: the goal line moves with the screen,
+            # so a landing that was past it may not be once Mario has jumped.
+            # Play the plan until Mario stands on something again.
+            path = search.best.path()
+            landed = next((i for i, node in enumerate(path) if node.grounded), len(path) - 1)
+            moves = max(commit, landed + 1)
         if stuck_moves and since_best >= stuck_moves and not search.reached_goal:
             target = planner.explore(search, visits)
             if target is not None:
@@ -115,11 +140,33 @@ def play_level(planner: AStarPlanner, commit: int = 1, max_frames: int = 400 * 2
                 plan = search.plan()
                 moves = len(plan)       # go all the way there before searching again
         game.load(now)
+        over = False
         for action in plan[:moves]:
             result.actions.append(action)
             if _play(game, action, planner.frames, result, search, count):
-                return result
+                over = True
+                break
         plan = plan[moves:]             # the next search tries the rest first
+        if not over:
+            continue
+        if result.cleared or not rewinds_left:
+            return result
+        # Mario died: rewind.
+        rewinds_left -= 1
+        result.rewinds += 1
+        spot = game.info().x // 64
+        deaths_near[spot] = deaths_near.get(spot, 0) + 1
+        back = rewind_moves + 5 * (deaths_near[spot] - 1)   # a little further each time
+        decision = max(0, len(checkpoints) - 1 - back)
+        state, here, frames, x = checkpoints[decision]
+        del checkpoints[decision:]
+        banned.setdefault(here, set()).add(result.actions[here])
+        if len(banned[here]) >= len(planner.actions):
+            banned[here].clear()        # everything tried here: let the search choose again
+        del result.actions[here:]
+        result.frames, result.x, result.died = frames, x, False
+        game.load(state)
+        plan = []
     return result
 
 

@@ -53,6 +53,15 @@ def main():
                              "(default: the right edge of the screen)")
     search.add_argument("--weight", type=float, default=2.0,
                         help="weighted A*: >1 trusts the distance guess more, fewer nodes (default 2)")
+    search.add_argument("--land-goal", action="store_true",
+                        help="a goal must be a landing: past the line and standing on ground "
+                             "(for levels like 1-3 where the line can sit over a gap)")
+    search.add_argument("--retry-budget", type=int, default=0,
+                        help="when a search finds no goal, search again with this many futures "
+                             "before moving (default 0: off; e.g. 10000)")
+    search.add_argument("--rewind", type=int, default=0, metavar="N",
+                        help="when Mario dies, go back about 1 s, forbid the move played there and search "
+                             "again, up to N times (default 0: off; for hard levels like 1-3)")
     search.add_argument("--commit", type=int, default=1,
                         help="moves of each plan played before searching again (default 1)")
     search.add_argument("--fresh", action="store_true",
@@ -151,9 +160,10 @@ def main():
     if args.plan:
         result = replay(game, PlayResult.load(args.plan), on_frame=on_frame)
     else:
-        planner = AStarPlanner(game, budget=args.budget, horizon=args.horizon, weight=args.weight)
+        planner = AStarPlanner(game, budget=args.budget, horizon=args.horizon, weight=args.weight,
+                               land_goal=args.land_goal, retry_budget=args.retry_budget)
         result = play_level(planner, commit=args.commit, max_frames=int(args.max_seconds * NES_FPS),
-                            reuse_plan=not args.fresh,
+                            reuse_plan=not args.fresh, rewind=args.rewind,
                             on_frame=on_frame)
         path = Path(args.save_plan or f"runs/astar-{world}-{stage}.json")
         result.save(path)
@@ -162,6 +172,7 @@ def main():
     print(f"reached x={result.x} in {result.frames} frames ({result.frames / NES_FPS:.1f} s of game)"
           + (", LEVEL CLEARED" if result.cleared else ", died" if result.died else "")
           + (f"; searched {result.nodes:,} futures" if result.nodes else "")
+          + (f"; rewound {result.rewinds} times" if result.rewinds else "")
           + f"; took {seconds:.0f} s")
 
     # After the flag, keep playing (no buttons) so the video ends on Mario

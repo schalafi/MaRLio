@@ -82,6 +82,7 @@ class Node:
     trail: list[tuple[int, int]] = field(default_factory=list)
     status: str = "open"             # open, expanded, dead, duplicate, goal
     expanded_at: int = -1            # when it was grown: 0 for the first node grown, 1 next, ...
+    grounded: bool = True            # Mario standing on something (not jumping or falling)
 
     @property
     def f(self) -> float:
@@ -134,7 +135,7 @@ class AStarPlanner:
 
     def __init__(self, game: Game, budget: int = 2000, horizon: int | None = None, weight: float = 2.0,
                  actions: tuple[tuple[str, int], ...] = ACTIONS, frames_per_action: int = FRAMES_PER_ACTION,
-                 mode: str = "astar"):
+                 mode: str = "astar", land_goal: bool = False, retry_budget: int = 0):
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
         self.mode = mode
@@ -144,6 +145,13 @@ class AStarPlanner:
         self.weight = weight
         self.actions = [byte for _, byte in actions]
         self.frames = frames_per_action
+        # Goal = past the line AND standing on ground (not in mid-air over a
+        # gap). Off by default; for levels like 1-3 where the line sits over
+        # a gap and a jump that crosses it may never land.
+        self.land_goal = land_goal
+        # When a search ends without a goal, search again from the same moment
+        # with this many futures (0: don't). Costs time only at hard spots.
+        self.retry_budget = retry_budget
 
     def _priority(self, node: Node, order: int) -> tuple:
         """The frontier's sort key: the smallest is grown next. Ties: the newest node."""
@@ -189,15 +197,34 @@ class AStarPlanner:
             return child
         seen[key] = g
         child.state = game.save()
+        child.grounded = int(game.ram[_FLOAT_STATE]) == 0
         if step.cleared or step.piping:
             # Into a pipe counts as reaching the goal: the level goes on
             # wherever the pipe leads, and the next search starts from there.
             child.status = "goal"
         elif step.x >= goal_x:
-            # Past the goal line, but maybe in mid-air over a pit: only a
-            # goal if Mario can stay alive after it.
-            child.status = "goal" if self._survives(child) else "dead"
+            if self.land_goal and not child.grounded:
+                # Past the line but still in the air: not a goal yet. Keep
+                # growing it until Mario lands (or dies).
+                pass
+            elif self.land_goal:
+                # A landing only counts if Mario can stay there: letting go
+                # of the controller must not slide him off the edge.
+                child.status = "goal" if self._stays(child) else "open"
+            else:
+                # Past the goal line, but maybe in mid-air over a pit: only a
+                # goal if Mario can stay alive after it.
+                child.status = "goal" if self._survives(child) else "dead"
         return child
+
+    def _stays(self, node: Node) -> bool:
+        """Does Mario stay alive for ``PROBE_FRAMES`` if nobody touches the controller?"""
+        self.game.load(node.state)
+        for _ in range(PROBE_FRAMES):
+            self.game.frame(0)
+            if self.game.info().dead:
+                return False
+        return True
 
     def _survives(self, node: Node) -> bool:
         """Can Mario still live a while after ``node``? (Quick probes, not a search.)
@@ -218,6 +245,10 @@ class AStarPlanner:
     def _fallback(self, root: Node, nodes: list[Node], frontier: list) -> Node:
         """The node to head for when no path reached the goal."""
         alive = [node for node in nodes if node.parent is not None and node.state]
+        if self.land_goal:
+            # Head for somewhere Mario stands, not for the top of a jump that
+            # may never land.
+            alive = [node for node in alive if node.grounded]
         alive.sort(key=lambda node: (node.info.x, -node.g), reverse=True)
         for node in alive[:FALLBACK_CANDIDATES]:
             if node.info.x <= root.info.x:
@@ -247,7 +278,28 @@ class AStarPlanner:
                 return node
         return None
 
-    def search(self, state: bytes | None = None, seed: list[int] | None = None) -> SearchResult:
+    def search(self, state: bytes | None = None, seed: list[int] | None = None,
+               banned: set[int] | frozenset = frozenset()) -> SearchResult:
+        """Search from ``state`` (default: the game as it is now); see ``_search``.
+
+        ``banned``: controller bytes not to play as the first move.
+
+        With ``retry_budget``, a search that finds no goal is run again with
+        that bigger budget before giving up.
+        """
+        if state is None:
+            state = self.game.save()
+        result = self._search(state, seed, banned)
+        if not result.reached_goal and self.retry_budget > self.budget:
+            budget, self.budget = self.budget, self.retry_budget
+            try:
+                result = self._search(state, seed, banned)
+            finally:
+                self.budget = budget
+        return result
+
+    def _search(self, state: bytes | None = None, seed: list[int] | None = None,
+                banned: set[int] | frozenset = frozenset()) -> SearchResult:
         """Search from ``state`` (default: the game as it is now).
 
         ``seed``: a plan to try first, usually what is left of the previous
@@ -305,6 +357,8 @@ class AStarPlanner:
             parent.expanded_at = expanded
             expanded += 1
             for action in self.actions:
+                if parent is root and action in banned:
+                    continue
                 add(self._child(parent, action, goal_x, seen))
                 if goal is not None:
                     break
