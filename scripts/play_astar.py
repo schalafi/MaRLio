@@ -62,7 +62,7 @@ def main():
                         help="give up after this many seconds of game time (default 400, the level's clock)")
     show = parser.add_argument_group("showing and recording")
     show.add_argument("--no-render", action="store_true", help="don't open a window")
-    show.add_argument("--no-tree", action="store_true", help="show the game only, without the search tree")
+    show.add_argument("--no-tree", action="store_true", help="show the game only: no search tree, text or difficulty strip")
     show.add_argument("--record", metavar="MP4", help="also save the run as a video to this path")
     show.add_argument("--no-sound", action="store_true", help="record the video without sound")
     show.add_argument("--fps", type=int, default=NES_FPS,
@@ -95,7 +95,12 @@ def main():
     def show(lines, tree=None, banner=None, silent=False):
         if not drawing:
             return
-        frame = display.draw(game.screen(), game.info().screen_left, None if args.no_tree else tree, lines, banner)
+        if args.no_tree:
+            # Gameplay only: the enlarged game, no tree panel, text or difficulty strip.
+            screen = game.screen()
+            frame = np.repeat(np.repeat(screen, args.scale, axis=0), args.scale, axis=1)
+        else:
+            frame = display.draw(game.screen(), game.info().screen_left, tree, lines, banner)
         if viewer is not None:
             viewer.show(frame)
         if recorder is not None:
