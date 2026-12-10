@@ -150,7 +150,7 @@ where each move was made.
 | 1-2 | cleared (through the exit pipe, out to the flag) | 21.1 s | 18,513 | 41 s |
 | 1-3 | dies at x ~600 (the treetop jumps) | | | |
 | 1-4 | cleared (reaches the axe) | 13.1 s | 5,837 | 19 s |
-| 2-1 | cleared (the piranha pipe that stopped NEAT) | 26.2 s | 201,164 | 289 s |
+| 2-1 | cleared (the piranha pipe that stopped NEAT) | 24.7 s | 137,111 | 204 s |
 
 Compute is on one core of the cloud sandbox, with three runs sharing a
 4-core machine. 1-2 used to get stuck at its exit: the level goes on

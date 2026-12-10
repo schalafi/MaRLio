@@ -12,7 +12,7 @@ another level is named). Measured December 2026.
   compute). The fix: going into a pipe counts as reaching the goal.
   Before that, A\* got stuck at the exit pipe, because while Mario goes
   into it his x drops to 0.
-- **It also clears 1-4** (13.1 s) and **2-1** (26.2 s). In 2-1 it gets
+- **It also clears 1-4** (13.1 s) and **2-1** (24.7 s). In 2-1 it gets
   past the piranha pipe that stopped NEAT.
 - **NEAT needed 67 generations** (about 40 minutes on 4 cores) to learn
   1-1. A\* learns nothing at all: it only looks ahead, before every
