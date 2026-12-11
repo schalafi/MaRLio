@@ -148,7 +148,7 @@ where each move was made.
 | 1-1 | cleared | 19.7 s | 25,863 | 53 s |
 | 1-1 (`--fresh`) | cleared | 19.7 s | 63,977 | 118 s |
 | 1-2 | cleared (through the exit pipe, out to the flag) | 21.1 s | 18,513 | 41 s |
-| 1-3 | dies at x ~600 (the treetop jumps) | | | |
+| 1-3 (`--land-goal --rewind 400`) | cleared after dying 15 times and going back | 18.0 s | 527,849 | 674 s |
 | 1-4 | cleared (reaches the axe) | 13.1 s | 5,837 | 19 s |
 | 2-1 | cleared (the piranha pipe that stopped NEAT) | 24.7 s | 137,111 | 204 s |
 
@@ -158,8 +158,18 @@ through a sideways pipe, and walking into it sends x to 0 for a moment
 before Mario comes out at the flag, so A\* never chose it. Now going into
 a pipe counts as reaching the goal, and when Mario makes no progress for
 60 moves he heads for the least-visited spot the search reached
-(`play_level(stuck_moves=...)`), a small dose of Go-Explore. 1-3 is next:
-jumps between treetops where a screen-wide goal often sits over the void.
+(`play_level(stuck_moves=...)`), a small dose of Go-Explore.
+
+1-3 (jumps between treetops) needed two opt-in options. Plain A\* died at
+x ~600: the goal line sat over a gap, and a future in mid-air past it
+counted as reaching the goal. With `--land-goal` the goal must be a
+landing where Mario can stand still for 40 frames, and Mario finishes a
+jump before searching again. That got him to x ~1,130, where he dropped to
+a low treetop with no run-up for the next one: every future from there
+dies. With `--rewind 400`, each death takes the run back 10 moves (5 more
+each time he dies near the same spot), forbids the move played there and
+searches again. It died 15 times, 8 of them at that treetop, then cleared.
+The saved button list has no deaths in it: replaying it is one clean run.
 
 For comparison, NEAT needed 67 generations (about 40 minutes on 4 cores)
 for 1-1. A\* learns nothing though: it is only as good as its search on
@@ -167,7 +177,7 @@ that day, and it needs the emulator's savestates, which a human or a
 network playing normally doesn't have.
 
 The button list is saved in `runs/astar-<level>.json`. The runs above are in
-`trained/astar-1-1.json`, `astar-1-2.json`, `astar-1-4.json` and `astar-2-1.json`; replay one
+`trained/astar-1-1.json`, `astar-1-2.json`, `astar-1-3.json`, `astar-1-4.json` and `astar-2-1.json`; replay one
 with `--plan` (instant, frame-exact).
 
 ## Settings
@@ -180,6 +190,10 @@ with `--plan` (instant, frame-exact).
 | `--commit` | 1 | moves played per search |
 | `--fresh` | off | don't reuse the last plan (slower, shows whole searches) |
 | `--explain N` | off | pause and grow the tree for searches of N+ nodes |
+| `--land-goal` | off | the goal must be a landing Mario can stand on; finish jumps before searching again (hard levels) |
+| `--rewind N` | 0 | on death, go back 10 moves (+5 per repeat nearby), forbid that move, try again; up to N times |
+| `--retry-budget N` | 0 | when no way to the goal is found, search again with N more nodes |
+| `--no-tree` | off | record the gameplay only |
 | `--map PNG` | next to the video | the level map of where A\* searched |
 | `--record`, `--no-sound`, `--fps`, `--outro` | | as in `play_neat.py`: .mp4 with sound, 10 s after the flag |
 

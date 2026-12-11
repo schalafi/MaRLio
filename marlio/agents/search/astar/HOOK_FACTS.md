@@ -89,3 +89,7 @@ ground, in pixels (f = g + 2h):
 - "Breadth-first gave up after 300,000 tries. A\* needed 269."
 - "Mario hops on flat ground for no reason. Here's the math behind it."
 - "The pipe that broke our AI: going in sends Mario's position to zero."
+- "On 1-3 Mario died 15 times, went back in time each time, and the final
+  run has no deaths in it." (527,849 futures, 18.0 s of game time.)
+- "Some spots are traps: once Mario drops to the low treetop, every
+  future dies. A\* alone can't see that far back. Rewinding can."

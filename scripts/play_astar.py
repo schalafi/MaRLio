@@ -157,6 +157,14 @@ def main():
         stats["banner"] = "CLEARED!" if info.cleared else None
         show(lines, tree, stats["banner"])
 
+    def on_rewind(game, moves):
+        # Mario died: hold the death for 1.5 s (silent), then the run goes back.
+        info = game.info()
+        lines = [f"World {world}-{stage}   x {info.x}", "Mario died.",
+                 f"Going back {moves} moves to try another way"]
+        for _ in range(int(1.5 * NES_FPS)):
+            show(lines, None, banner="DIED: rewind and try another move", silent=True)
+
     if args.plan:
         result = replay(game, PlayResult.load(args.plan), on_frame=on_frame)
     else:
@@ -164,7 +172,7 @@ def main():
                                land_goal=args.land_goal, retry_budget=args.retry_budget)
         result = play_level(planner, commit=args.commit, max_frames=int(args.max_seconds * NES_FPS),
                             reuse_plan=not args.fresh, rewind=args.rewind,
-                            on_frame=on_frame)
+                            on_frame=on_frame, on_rewind=on_rewind)
         path = Path(args.save_plan or f"runs/astar-{world}-{stage}.json")
         result.save(path)
         print(f"saved the buttons played to {path}")

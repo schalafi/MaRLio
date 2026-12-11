@@ -71,7 +71,8 @@ def _play(game: Game, action: int, frames: int, result: PlayResult, search: Sear
 
 def play_level(planner: AStarPlanner, commit: int = 1, max_frames: int = 400 * 24, reuse_plan: bool = True,
                on_frame: OnFrame | None = None, on_search: Callable[[SearchResult], None] | None = None,
-               stuck_moves: int = 60, rewind: int = 0, rewind_moves: int = 10) -> PlayResult:
+               stuck_moves: int = 60, rewind: int = 0, rewind_moves: int = 10,
+               on_rewind: Callable[[Game, int], None] | None = None) -> PlayResult:
     """Play the planner's level from the start, searching before every move.
 
     ``commit``: how many combos of each plan to play before searching
@@ -89,7 +90,8 @@ def play_level(planner: AStarPlanner, commit: int = 1, max_frames: int = 400 * 2
     played there and search again, up to this many times (0: never). A real
     player can't do this, but the run is a list of buttons replayed later,
     so the replay is still one clean run. It gives A* backtracking over the
-    whole level, not only inside one search.
+    whole level, not only inside one search. ``on_rewind(game, moves)`` is
+    called at each death, before going back ``moves`` moves.
     """
     game = planner.game
     game.load(game.start)
@@ -165,6 +167,8 @@ def play_level(planner: AStarPlanner, commit: int = 1, max_frames: int = 400 * 2
             banned[here].clear()        # everything tried here: let the search choose again
         del result.actions[here:]
         result.frames, result.x, result.died = frames, x, False
+        if on_rewind is not None:
+            on_rewind(game, back)
         game.load(state)
         plan = []
     return result
