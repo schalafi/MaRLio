@@ -117,3 +117,46 @@ def test_strategies_agree_on_the_moment_but_not_the_effort(game):
         assert astar.plan_frames == bfs.plan_frames and astar.result.expanded < bfs.result.expanded
     assert runs["greedy"].plan_frames >= astar.plan_frames
     assert len(results_table(list(runs.values())).splitlines()) == 2 + len(STRATEGIES)
+
+
+def test_frontier_replay_matches_the_search_and_draws(game):
+    """The animation's queue pops nodes in the order A* grew them, and f in pixels is 3x the planner's."""
+    from marlio.agents.search.frontier import FrontierAnimation, expansions
+
+    game.load(game.start)
+    game.step(RUN_RIGHT, 100)
+    result = AStarPlanner(game, weight=2.0).search()
+    steps = expansions(result)
+    assert len(steps) == result.expanded
+    assert [step.node.expanded_at for step in steps] == list(range(result.expanded))
+    for step in steps:
+        assert step.node not in step.after and step.before[0] is step.node
+    anim = FrontierAnimation(result, game.screen(), result.root.info.screen_left, 2.0, "test", size=(960, 540))
+    for node in result.nodes:
+        if not node.info.cleared:
+            assert anim.f(node) == round(3 * node.f)
+    frame = anim.frame(0, "child", 3, narration="hello")
+    assert frame.shape == (540, 960, 3)
+    assert anim.frame(len(steps) - 1, "push", plan=True).shape == (540, 960, 3)
+
+
+def test_futures_explainer_cuts_out_mario_and_scores_in_seconds(game):
+    """Ghosts are Mario's own pixels; f = g + h in seconds; the best future is the one A* explored next."""
+    from marlio.agents.search.futures import FuturesExplainer, mario_sprite
+
+    game.load(game.start)
+    game.step(RUN_RIGHT, 100)
+    root_screen = game.screen()
+    info = game.info()
+    sprite = mario_sprite(root_screen, info.x, info.y, info.screen_left)
+    assert 40 < (np.asarray(sprite)[:, :, 3] > 0).sum() < 300   # small Mario's pixels, not the sky
+    result = AStarPlanner(game, weight=1.0, frames_per_action=30, horizon=200).search()
+    ex = FuturesExplainer(game, result, root_screen, 30, "test", size=(960, 540))
+    for node in result.nodes[1:]:
+        score = ex.score(node)
+        assert abs(score.f - node.f / 60) < 1e-6
+    for k in range(len(ex.steps) - 1):
+        best = ex.best_child(k)
+        if ex.steps[k + 1].node in ex.steps[k].children:
+            assert best is ex.steps[k + 1].node
+    assert ex.frame(0, shown=3, grow=0.5, caption="hi").shape == (540, 960, 3)
