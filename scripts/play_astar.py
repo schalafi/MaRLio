@@ -80,8 +80,14 @@ def main():
     show.add_argument("--explain", type=int, default=0, metavar="N",
                       help="before a move whose search tried at least N futures, pause the game and "
                            "show the tree growing, in the order A* explored it (default off)")
+    show.add_argument("--explain-decisions", type=int, default=0, metavar="N",
+                      help="pause at every decision: each search that grew at least N new futures "
+                           "(instead of just following the last plan), then show the chosen path "
+                           "(default off; 5 pauses about 11 times on 1-1)")
     show.add_argument("--explain-seconds", type=float, default=3.0,
                       help="how long each --explain pause lasts (default 3)")
+    show.add_argument("--explain-gap", type=float, default=1.0,
+                      help="least game seconds between two pauses (default 1)")
     show.add_argument("--map", metavar="PNG",
                       help="save a picture of the whole level showing where A* searched "
                            "(default with --record: next to the video, .map.png)")
@@ -99,7 +105,7 @@ def main():
     recorder = VideoRecorder(args.record, fps=args.fps) if args.record else None
     sound = recorder is not None and not args.no_sound
     started = time.perf_counter()
-    stats = {"lines": [], "tree": None, "banner": None, "last_explained": -10**9}
+    stats = {"lines": [], "tree": None, "banner": None, "last_explained": -10**9, "decisions": 0}
 
     def show(lines, tree=None, banner=None, silent=False):
         if not drawing:
@@ -121,7 +127,7 @@ def main():
     def explain(tree, frames_played):
         """Freeze the game and grow ``tree`` node by node, in the order A* made them."""
         frames = int(args.explain_seconds * NES_FPS)
-        grow = int(frames * 0.75)
+        grow = int(frames * (0.6 if args.explain_decisions else 0.75))
         for i in range(frames):
             if i < grow:
                 count = max(1, round(len(tree.nodes) * ((i + 1) / grow) ** 2))
@@ -131,7 +137,12 @@ def main():
                 view = tree
                 lines = [f"done: {len(tree.nodes) - 1:,} futures tried", f"plan: {len(tree.plan())} moves"]
             dead = sum(node.status == "dead" for node in view.nodes)
-            show(lines + [f"Mario dies in {dead}"], view, banner="PAUSED: how A* picks this move", silent=True)
+            if args.explain_decisions:
+                banner = (f"DECISION {stats['decisions']}: A* looks ahead" if i < grow
+                          else f"DECISION {stats['decisions']}: A* picks the yellow path")
+            else:
+                banner = "PAUSED: how A* picks this move"
+            show(lines + [f"Mario dies in {dead}"], view, banner=banner, silent=True)
         stats["last_explained"] = frames_played
 
     played = {"frames": 0}
@@ -140,8 +151,12 @@ def main():
         played["frames"] += 1
         if tree is not None and tree is not stats["tree"]:
             level_map.add_search(tree)
-            if (args.explain and len(tree.nodes) > args.explain and drawing and not args.no_tree
-                    and played["frames"] - stats["last_explained"] >= NES_FPS):
+            grown = sum(node.status == "expanded" for node in tree.nodes)
+            wanted = ((args.explain and len(tree.nodes) > args.explain)
+                      or (args.explain_decisions and grown >= args.explain_decisions))
+            if (wanted and drawing and not args.no_tree
+                    and played["frames"] - stats["last_explained"] >= args.explain_gap * NES_FPS):
+                stats["decisions"] += 1
                 explain(tree, played["frames"])
         level_map.add_frame(game.screen(), info.screen_left)
         stats["tree"] = tree

@@ -134,6 +134,18 @@ out until something gets through. (The game is silent during the pause.)
 Use it with `--fresh`, otherwise most searches reuse the previous plan and
 are tiny.
 
+`--explain-decisions N` pauses at every *decision* instead: each search
+that had to grow at least N new futures, rather than just follow the plan
+it already had. The tree grows under a "DECISION k: A\* looks ahead"
+banner, then holds with the chosen (yellow) path under "A\* picks the
+yellow path". Pauses are at least `--explain-gap` game seconds apart
+(default 1), so a run of searches at one obstacle gives one pause. On 1-1,
+`--explain-decisions 5` pauses 9 times (57 s video):
+
+```bash
+uv run python scripts/play_astar.py --level 1-1 --explain-decisions 5 --record videos/astar-1-1-decisions.mp4 --no-render
+```
+
 At the end of the level, a **level map** is saved next to the video
 (`--map`, default `<video>.map.png`): the whole level with a heat map of
 every spot Mario reached in any future A\* tried, and the same bars placed
@@ -190,6 +202,8 @@ with `--plan` (instant, frame-exact).
 | `--commit` | 1 | moves played per search |
 | `--fresh` | off | don't reuse the last plan (slower, shows whole searches) |
 | `--explain N` | off | pause and grow the tree for searches of N+ nodes |
+| `--explain-decisions N` | off | pause at every search that grew N+ new futures, then show the chosen path |
+| `--explain-gap S` | 1 | least game seconds between two pauses |
 | `--land-goal` | off | the goal must be a landing Mario can stand on; finish jumps before searching again (hard levels) |
 | `--rewind N` | 0 | on death, go back 10 moves (+5 per repeat nearby), forbid that move, try again; up to N times |
 | `--retry-budget N` | 0 | when no way to the goal is found, search again with N more nodes |
