@@ -68,10 +68,31 @@ To add an algorithm, put it in `marlio/agents/` as a subclass of `Agent`
 (one method: `act(observation) -> action`), and pick the environment that
 matches what it needs to see.
 
+## Algorithms
+
+These are the algorithm families we proposed for solving Mario. Costs are
+rough guesses for clearing World 1-1, except NEAT, which was measured.
+Details, pros, cons and references for each method are in
+[NEXT_FRONTIER.md](NEXT_FRONTIER.md#1-the-whole-map-on-one-page).
+
+| Family | Algorithms | Learns a player? | GPU? | Cost for 1-1 | Status (2026-12-25) |
+|---|---|---|---|---|---|
+| **Evolution** | NEAT, novelty search, MAP-Elites, CMA-ES, Deep GA | Yes | No | $0-1 (NEAT) | NEAT cleared 1-1, 1-3 and 1-4; stuck on 1-2 and 2-1. Novelty search cleared 1-4 (PR #8). The rest are not built. |
+| **Search** | A\*, MCTS, Go-Explore | Only Go-Explore | No | Under $1 (A\*, MCTS), $2-20 (Go-Explore) | A\* cleared 1-1, 1-2, 1-3, 1-4 and 2-1 (PRs #10, #11, not merged yet). The others are planned. |
+| **AlphaZero** | Gumbel AlphaZero | Yes | No, with the grid input | $1.20-4.50 | Planned as the main experiment |
+| **Policy gradient** | PPO, PPO + curiosity (ICM, RND) | Yes | Helpful | $2-10 | Proposed as the baseline |
+| **Value-based RL** | DQN, Double DQN, Rainbow, R2D2, Agent57, BBF | Yes | Yes, for pixels | $5-20 (Double DQN, Rainbow), $100s-1,000s (R2D2, Agent57) | Not started |
+| **Model-based RL** | MuZero, EfficientZero, DreamerV3 | Yes | Yes | $15-100+ | Not started |
+| **Imitation** | Behavior cloning, Decision Transformer | Yes, from winning runs | Optional | Under $2 | Not started |
+
+The comparison we recommend is PPO, A\* and then Go-Explore, against
+Gumbel AlphaZero.
+
 ## Docs
 
 1. [The environment and what the agent sees](docs/01-environment-and-inputs.md)
 2. [Evolving a network with NEAT](docs/02-neat.md)
+3. [Other ways to solve Mario: the algorithm map](NEXT_FRONTIER.md)
 
 ## Train MarI/O
 
