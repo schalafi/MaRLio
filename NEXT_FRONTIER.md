@@ -4,6 +4,8 @@
 would fit MaRLio, and which ones to compare. No training has been started for
 anything in this document.*
 
+*Status column in section 1 updated 2026-12-25.*
+
 So far MaRLio has used **NEAT** (the MarI/O method) and NEAT with **novelty
 search**. They cleared 1-1, 1-3 and 1-4, and got stuck on 1-2 (x 2,278) and
 2-1 (the piranha pipe at x ~1,950). The next main experiment is **AlphaZero**
@@ -15,15 +17,18 @@ it with.
 
 ## 1. The whole map on one page
 
-| Family | Methods | Learns a player? | Needs a GPU? | Rough cost to clear 1-1 | Fit for MaRLio |
-|---|---|---|---|---|---|
-| **Search** | A\*, plain MCTS, Go-Explore | A\*/MCTS: no. Go-Explore: yes, in its second phase | No | **< $1** (A\*, MCTS), **$2-20** (Go-Explore) | Excellent: the emulator is an exact, deterministic model |
-| **Value-based RL** | DQN, Double DQN, Rainbow, R2D2, Agent57, BBF | Yes | Yes (pixels) | **$5-20** (DDQN/Rainbow); **$100s-1,000s** (R2D2/Agent57) | Good, classic pixel route |
-| **Policy gradient** | PPO, PPO + curiosity (ICM, RND) | Yes | Helpful | **$2-10** | Very good, the most common Mario method |
-| **Model-based RL** | MuZero, EfficientZero, DreamerV3 | Yes | Yes | **$15-100+** | Possible, but we already have an exact model |
-| **Imitation / offline** | Behavior cloning, Decision Transformer | Yes, from recorded runs | Optional | **< $2** once we have winning runs | Very good as a "distil the winners" step |
-| **Evolution** (current) | NEAT, novelty search, MAP-Elites, CMA-ES, Deep GA | Yes | No | **$0-1** for 1-1 (measured with NEAT) | Already built |
-| **AlphaZero** (next) | Gumbel AlphaZero with savestate search | Yes | No (grid version) | **$1.20-4.50** (planned) | Main experiment |
+| Family | Methods | Learns a player? | Needs a GPU? | Rough cost to clear 1-1 | Fit for MaRLio | Status (2026-12-25) |
+|---|---|---|---|---|---|---|
+| **Evolution** | NEAT, novelty search, MAP-Elites, CMA-ES, Deep GA | Yes | No | **$0-1** for 1-1 (measured with NEAT) | Already built | NEAT cleared 1-1, 1-3 and 1-4; stuck on 1-2 (x 2,278) and 2-1 (x ~1,950). Novelty search cleared 1-4 (PR #8). The rest are not built. |
+| **Search** | A\*, plain MCTS, Go-Explore | A\*/MCTS: no. Go-Explore: yes, in its second phase | No | **< $1** (A\*, MCTS), **$2-20** (Go-Explore) | Excellent: the emulator is an exact, deterministic model | A\* cleared 1-1, 1-2, 1-3, 1-4 and 2-1 (PRs #10 and #11, not merged yet). MCTS and Go-Explore are planned. |
+| **AlphaZero** (next) | Gumbel AlphaZero with savestate search | Yes | No (grid version) | **$1.20-4.50** (planned) | Main experiment | Planned as the main experiment |
+| **Policy gradient** | PPO, PPO + curiosity (ICM, RND) | Yes | Helpful | **$2-10** | Very good, the most common Mario method | Proposed as the RL baseline |
+| **Value-based RL** | DQN, Double DQN, Rainbow, R2D2, Agent57, BBF | Yes | Yes (pixels) | **$5-20** (DDQN/Rainbow); **$100s-1,000s** (R2D2/Agent57) | Good, classic pixel route | Not started |
+| **Model-based RL** | MuZero, EfficientZero, DreamerV3 | Yes | Yes | **$15-100+** | Possible, but we already have an exact model | Not started |
+| **Imitation / offline** | Behavior cloning, Decision Transformer | Yes, from recorded runs | Optional | **< $2** once we have winning runs | Very good as a "distil the winners" step | Not started |
+
+The comparison we recommend (section 10) is **PPO**, **A\*** and then
+**Go-Explore**, against **Gumbel AlphaZero**.
 
 How to read the cost column: these are order-of-magnitude guesses for **one
 level (1-1)**, using the prices and speeds below. They are not quotes. The
