@@ -35,12 +35,13 @@ class PlayResult:
     died: bool = False
     nodes: int = 0                   # nodes made by all the searches together
     rewinds: int = 0                 # times Mario died and the run went back (play_level rewind)
+    algorithm: str = "astar"         # which search found it ("astar", "mcts")
 
     def save(self, path: str | Path) -> None:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({
-            "algorithm": "astar", "world": self.world, "stage": self.stage,
+            "algorithm": self.algorithm, "world": self.world, "stage": self.stage,
             "frames_per_action": self.frames_per_action, "frames": self.frames, "x": self.x,
             "cleared": self.cleared, "died": self.died, "nodes": self.nodes, "actions": self.actions,
         }) + "\n")
@@ -49,7 +50,8 @@ class PlayResult:
     def load(cls, path: str | Path) -> PlayResult:
         data = json.loads(Path(path).read_text())
         return cls(data["world"], data["stage"], data["frames_per_action"], data["actions"],
-                   data["frames"], data["x"], data["cleared"], data["died"], data.get("nodes", 0))
+                   data["frames"], data["x"], data["cleared"], data["died"], data.get("nodes", 0),
+                   algorithm=data.get("algorithm", "astar"))
 
 
 def _play(game: Game, action: int, frames: int, result: PlayResult, search: SearchResult | None,
