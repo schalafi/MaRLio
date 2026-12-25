@@ -212,3 +212,33 @@ def test_saved_mcts_runs_replay(game):
         assert plan.algorithm == "mcts"
         if (plan.world, plan.stage) == (game.world, game.stage):
             assert replay(game, plan).cleared
+
+
+def test_goexplore_grows_its_archive_and_keeps_the_quickest_way(game):
+    from marlio.agents.search.goexplore.display import ExploreDisplay
+    from marlio.agents.search.goexplore.explorer import GoExplore
+
+    explorer = GoExplore(game, seed=0)
+    display = ExploreDisplay(explorer)
+    for _ in range(40):
+        it = explorer.iterate(on_frame=lambda game, info, it: display.see(game, info))
+    assert len(explorer.archive) > 30 and explorer.best_x > 200
+    # Every cell's savestate is where its buttons lead: replaying them from the start lands in the cell.
+    cell = max(explorer.archive.values(), key=lambda c: c.info.x)
+    game.load(game.start)
+    for action in cell.actions:
+        game.step(action, explorer.frames)
+    assert explorer._key(game.info(), game) == cell.key
+    frame = display.draw(game.screen(), it)
+    assert frame.shape == (736, 1280, 3)
+
+
+def test_saved_goexplore_runs_replay(game):
+    for level in ("1-1", "1-3"):
+        path = Path(__file__).parent.parent / "trained" / f"goexplore-{level}.json"
+        if not path.exists():
+            continue
+        plan = PlayResult.load(path)
+        assert plan.algorithm == "goexplore"
+        if (plan.world, plan.stage) == (game.world, game.stage):
+            assert replay(game, plan).cleared
