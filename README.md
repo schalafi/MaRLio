@@ -58,7 +58,7 @@ marlio/
       display.py      draws a search tree over the game
       astar/          A* that re-plans every 4 frames (clears 1-1, 1-4, 2-1)
       mcts/           Monte Carlo Tree Search (clears 1-1, 1-3)
-      goexplore/      planned
+      goexplore/      Go-Explore phase 1 (archive of cells; clears 1-1, 1-3)
   video.py        live window at game speed, and .mp4 recording
   sound.py        the game's sound for recordings (stable-retro in lockstep with nes-py)
 scripts/

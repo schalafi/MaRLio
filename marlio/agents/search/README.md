@@ -16,7 +16,7 @@ network) and Go-Explore phase 2 (search + learning).
 |---|---|---|---|
 | **A\*** | working, clears 1-1, 1-4, 2-1 ([concepts and comparison with uninformed search](astar/concepts.md)) | grow the cheapest-looking future first, aiming at the right edge of the screen | [astar/README.md](astar/README.md) |
 | **MCTS** | clears 1-1 and 1-3 | try each move many times with random play after it, keep the move that worked best | [mcts/README.md](mcts/README.md) |
-| **Go-Explore** | planned | remember every new place reached, go back to promising ones and explore from there | [goexplore/README.md](goexplore/README.md) |
+| **Go-Explore** | phase 1 clears 1-1, 1-3 | remember every new place reached, go back to promising ones and explore from there | [goexplore/README.md](goexplore/README.md) |
 
 ## How it fits together
 
@@ -39,7 +39,7 @@ flowchart TB
             agent["agent.py: play_level / replay<br/>search, play 1 move, repeat"]
         end
         mcts["mcts/"]
-        goex["goexplore/ (planned)"]
+        goex["goexplore/"]
     end
 
     subgraph shared["marlio/ (shared with NEAT)"]
