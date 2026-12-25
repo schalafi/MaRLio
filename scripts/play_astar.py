@@ -96,6 +96,9 @@ def main():
     args = parser.parse_args()
 
     world, stage = parse_level(args.level)
+    saved = PlayResult.load(args.plan) if args.plan else None
+    if saved is not None:
+        world, stage = saved.world, saved.stage     # a saved run replays on its own level
     game = Game(world, stage)
     drawing = not args.no_render or args.record
     display = SearchDisplay(scale=args.scale, budget=args.budget)
@@ -181,7 +184,7 @@ def main():
             show(lines, None, banner="DIED: rewind and try another move", silent=True)
 
     if args.plan:
-        result = replay(game, PlayResult.load(args.plan), on_frame=on_frame)
+        result = replay(game, saved, on_frame=on_frame)
     else:
         planner = AStarPlanner(game, budget=args.budget, horizon=args.horizon, weight=args.weight,
                                land_goal=args.land_goal, retry_budget=args.retry_budget)

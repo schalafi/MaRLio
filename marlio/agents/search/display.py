@@ -51,6 +51,8 @@ COLOURS = {
     "dead": (235, 55, 45),
 }
 PLAN = (255, 214, 0)
+ROLLOUT, ROLLOUT_DIED = (95, 95, 112), (150, 70, 70)
+COLOURS["rollout"] = ROLLOUT
 GOAL_LINE = (255, 214, 0, 200)
 EASY_BAR, HARD_BAR = (110, 160, 255), (235, 80, 60)
 
@@ -113,8 +115,14 @@ def tree_layout(nodes: Sequence) -> dict[int, tuple[int, float]]:
 class SearchDisplay:
     """Draws the game, the current search tree and the difficulty strip into one frame."""
 
-    def __init__(self, scale: int = 3, title: str = "A*", budget: int = 2000):
+    LEGEND = (("explored", "expanded"), ("reused", "seed"), ("frontier", "open"), ("dies", "dead"), ("plan", "plan"))
+
+    def __init__(self, scale: int = 3, title: str = "A*", budget: int = 2000,
+                 legend: Sequence[tuple[str, str]] | None = None, subtitle: str | None = None):
         self.scale = scale
+        # (label, status) pairs under the tree; "plan" is the yellow path.
+        self.legend = legend or self.LEGEND
+        self.subtitle = subtitle or "left = now, right = later (4 frames per step)"
         self.title = title
         self.budget = budget
         self.game_size = (240 * scale, 224 * scale)
@@ -145,7 +153,7 @@ class SearchDisplay:
         s = self.scale
         image = Image.fromarray(screen).resize(self.game_size, Image.Resampling.NEAREST)
         draw = ImageDraw.Draw(image, "RGBA")
-        if tree is not None:
+        if tree is not None and getattr(tree, "goal_x", None) is not None:
             x = (tree.goal_x - screen_left - SCREEN_CROP + 8) * s
             if 0 <= x < self.game_size[0]:
                 for y in range(0, self.game_size[1], 6 * s):
@@ -169,15 +177,15 @@ class SearchDisplay:
         image = Image.new("RGB", (width, height), BACKGROUND)
         draw = ImageDraw.Draw(image)
         draw.text((6 * s, 5 * s), f"{self.title} search tree for this move", font=self.font, fill=TEXT)
-        draw.text((6 * s, 13 * s), "left = now, right = later (4 frames per step)", font=self.small, fill=DIM)
+        draw.text((6 * s, 13 * s), self.subtitle, font=self.small, fill=DIM)
         area = (6 * s, 24 * s, width - 6 * s, height - (12 + 7 * max(len(lines), 1)) * s)
         if tree is not None and tree.nodes:
             self._draw_tree(draw, tree, area)
         # legend
         y = area[3] + 3 * s
         x = 6 * s
-        for label, colour in (("explored", COLOURS["expanded"]), ("reused", COLOURS["seed"]),
-                              ("frontier", COLOURS["open"]), ("dies", COLOURS["dead"]), ("plan", PLAN)):
+        for label, status in self.legend:
+            colour = PLAN if status == "plan" else COLOURS[status]
             draw.rectangle([x, y + s, x + 4 * s, y + 4 * s], fill=colour)
             draw.text((x + 6 * s, y), label, font=self.small, fill=DIM)
             x += draw.textlength(label, font=self.small) + 12 * s
@@ -198,11 +206,32 @@ class SearchDisplay:
             return x0 + d / depth * (x1 - x0), y0 + row / leaves * (y1 - y0) if leaves > 0 else (y0 + y1) / 2
 
         thin = max(1, s // 2)
+        # MCTS nodes count their visits: draw much-visited branches thicker.
+        root_visits = getattr(tree.nodes[0], "visits", 0)
+
+        def width(node) -> int:
+            if not root_visits:
+                return thin
+            return thin + round(2.5 * s * np.log1p(node.visits) / np.log1p(root_visits))
+
+        # MCTS leaves: the random rollout played from them, a dotted line to
+        # where it ended (dark red if Mario died in it).
+        for node in tree.nodes:
+            rollout = getattr(node, "rollout", None)
+            if rollout is None or node.children or id(node) not in rows:
+                continue
+            (x, y), end = point(node), x0 + rollout[0] / depth * (x1 - x0)
+            colour = ROLLOUT_DIED if rollout[1] else ROLLOUT
+            for dot in np.arange(x + 2 * s, end, 3 * s):
+                draw.line([(dot, y), (dot + s, y)], fill=colour, width=thin)
+            if rollout[1]:
+                draw.line([(end - s, y - s), (end + s, y + s)], fill=colour, width=thin)
+                draw.line([(end - s, y + s), (end + s, y - s)], fill=colour, width=thin)
         for node in tree.nodes[1:]:
             if node.status == "duplicate" or id(node) not in rows:
                 continue
             colour = COLOURS.get(node.status, COLOURS["expanded"])
-            draw.line([point(node.parent), point(node)], fill=colour, width=thin)
+            draw.line([point(node.parent), point(node)], fill=colour, width=width(node))
             if node.status == "dead":
                 x, y = point(node)
                 draw.line([(x - s, y - s), (x + s, y + s)], fill=colour, width=thin)
