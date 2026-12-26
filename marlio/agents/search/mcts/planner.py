@@ -41,6 +41,23 @@ Mario specifics, following *Monte Mario* (Jacobsen, Greve & Togelius, 2014):
   from a good move still die. ``"mean"`` is the textbook version.
 * Scores are scaled to 0..1 by the lowest and highest seen so far (as
   MuZero does), so ``c`` doesn't depend on how many pixels a level has.
+
+**With a network** (``net=``, see ``marlio/agents/alphazero/``), two steps
+change, the AlphaZero way; without one, everything above stays exactly as it is:
+
+* **Select** uses PUCT instead of UCB1:
+
+      PUCT = Q + c_puct * P * sqrt(N_parent) / (1 + N_child)
+
+  ``P`` is the network's *policy* for that combo: how promising it looks
+  before trying it. Combos not tried yet compete too (with the parent's
+  ``Q`` a little lowered, ``FPU_REDUCTION``), so a node isn't forced to
+  try all 6 combos before going deeper: the likely ones go first.
+* **Roll out** is replaced by the network's *value*: a new node is scored
+  as its x (minus the death and damage penalties, plus the flag bonus) plus
+  the progress the network expects from there. One guess (~0.1 ms)
+  instead of up to 80 frames of random play. ``rollout_mix`` (0..1) blends
+  a rollout back in, as AlphaGo did while its value was still weak.
 """
 
 from __future__ import annotations
@@ -48,6 +65,8 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field
+
+import numpy as np
 
 from marlio.agents.search.actions import ACTIONS, FRAMES_PER_ACTION
 from marlio.agents.search.game import Game, MarioInfo
@@ -57,6 +76,7 @@ DEATH_PENALTY = 400
 DAMAGE_PENALTY = 200
 FLAG_BONUS = 2000
 EARLY_BONUS = 12        # per move to spare when reaching the flag (top speed: 3 px x 4 frames)
+FPU_REDUCTION = 0.1     # with a network: an untried combo's Q is the parent's, this much lower (0..1 scale)
 
 _R, _L, _A, _B = 0x80, 0x40, 0x01, 0x02
 RUN, RUN_JUMP = _R | _B, _R | _B | _A
@@ -83,6 +103,11 @@ class Node:
     grounded: bool = True
     # The rollout played from here: (moves from the root it reached, Mario died).
     rollout: tuple[int, bool] | None = None
+    # With a network: the last-4 grids that led here, the network's policy
+    # over the planner's actions, and its value (progress to come, in px).
+    history: tuple | None = None
+    prior: np.ndarray | None = None
+    value: float = 0.0
 
     def q(self, backup: str) -> float:
         if self.visits == 0:
@@ -113,6 +138,12 @@ class SearchResult:
     def plan(self) -> list[int]:
         return [node.action for node in self.best.path()]
 
+    def visit_policy(self, actions: list[int]) -> np.ndarray:
+        """How the root's visits split over ``actions`` (sums to 1): the policy target for training."""
+        visits = {kid.action: kid.visits for kid in self.root.children}
+        counts = np.array([visits.get(action, 0) for action in actions], np.float32)
+        return counts / counts.sum() if counts.sum() else np.full(len(actions), 1 / len(actions), np.float32)
+
 
 class MCTSPlanner:
     """Plans Mario's next move with Monte Carlo Tree Search over savestates.
@@ -121,11 +152,19 @@ class MCTSPlanner:
     frames) from the root every simulation looks, tree part plus rollout.
     ``c``: the exploration constant of UCB1. ``backup``: "max" or "mean".
     ``seed``: for the random rollouts, so a run can be repeated exactly.
+
+    ``net``: a ``PolicyValueNet`` to guide the search (PUCT with its policy,
+    its value instead of rollouts); ``None`` is plain MCTS. ``c_puct``: the
+    PUCT exploration constant. ``rollout_mix``: with a network, how much of a
+    random rollout to blend into each new node's score (0 = value only).
+    With a network, ``simulations=0`` plays the network alone: the move its
+    policy likes best, no search.
     """
 
     def __init__(self, game: Game, simulations: int = 100, horizon: int = 20, c: float = 0.5,
                  backup: str = "max", actions: tuple[tuple[str, int], ...] = ACTIONS,
-                 frames_per_action: int = FRAMES_PER_ACTION, seed: int = 0, graft: bool = True):
+                 frames_per_action: int = FRAMES_PER_ACTION, seed: int = 0, graft: bool = True,
+                 net=None, c_puct: float = 1.5, rollout_mix: float = 0.0):
         if backup not in ("max", "mean"):
             raise ValueError(f"backup must be max or mean, got {backup!r}")
         self.game = game
@@ -141,6 +180,41 @@ class MCTSPlanner:
         self._last_rollout: list[int] = []
         self.low, self.high = math.inf, -math.inf   # scores seen, to scale Q to 0..1
         self.root: Node | None = None
+        self.net = net
+        self.c_puct = c_puct
+        self.rollout_mix = rollout_mix
+        if net is not None and tuple(net.actions) != tuple(self.actions):
+            raise ValueError("the network's actions don't match the planner's menu")
+
+    # -- the network --------------------------------------------------------------
+    def _evaluate(self, node: Node, parent_history) -> None:
+        """Give a node that was just played (the emulator is at it) its history, policy and value."""
+        if self.net is None:
+            return
+        from marlio.agents.alphazero import features
+
+        ram = self.game.ram
+        node.history = features.push(parent_history, ram)
+        if not node.terminal:
+            node.prior, node.value = self.net.predict(features.encode(node.history, ram))
+
+    def _puct_pick(self, node: Node) -> tuple[Node | None, int | None]:
+        """PUCT over a node's live children and untried combos: (child, None) or (None, combo)."""
+        sqrt_n = math.sqrt(node.visits + 1)
+        fpu = self._scaled(node.q(self.backup)) - FPU_REDUCTION if node.visits else 0.5
+        index = {action: i for i, action in enumerate(self.actions)}
+        best, best_score = (None, None), -math.inf
+        for child in node.children:
+            if child.status == "dead":
+                continue
+            score = self._scaled(child.q(self.backup)) + self.c_puct * node.prior[index[child.action]] * sqrt_n / (1 + child.visits)
+            if score > best_score:
+                best, best_score = (child, None), score
+        for action in node.untried:
+            score = fpu + self.c_puct * node.prior[index[action]] * sqrt_n
+            if score > best_score:
+                best, best_score = (None, action), score
+        return best
 
     # -- scoring ------------------------------------------------------------
     def _score(self, info: MarioInfo, start_power: int, depth: int) -> float:
@@ -162,8 +236,21 @@ class MCTSPlanner:
         return (value - self.low) / (self.high - self.low)
 
     # -- the four steps -------------------------------------------------------
-    def _select(self, node: Node) -> Node:
-        """Step 1: walk down by UCB1 to a node with an untried combo (or a final one)."""
+    def _select(self, node: Node) -> Node | tuple[Node, int]:
+        """Step 1: walk down by UCB1 to a node with an untried combo (or a final one).
+
+        With a network: walk down by PUCT, and return ``(node, combo)`` when
+        PUCT picks a combo not tried yet there.
+        """
+        if self.net is not None:
+            while not node.terminal:
+                child, action = self._puct_pick(node)
+                if action is not None:
+                    return node, action
+                if child is None:
+                    return node
+                node = child
+            return node
         while not node.untried and not node.terminal:
             alive = [child for child in node.children if child.status != "dead"]
             if not alive:
@@ -173,9 +260,12 @@ class MCTSPlanner:
                        + self.c * math.sqrt(log_n / (child.visits + 1)))
         return node
 
-    def _expand(self, node: Node) -> Node:
-        """Step 2: play one untried combo from ``node`` and add the child."""
-        action = node.untried.pop(self.random.randrange(len(node.untried)))
+    def _expand(self, node: Node, action: int | None = None) -> Node:
+        """Step 2: play one untried combo from ``node`` (``action``, or a random one) and add the child."""
+        if action is None:
+            action = node.untried.pop(self.random.randrange(len(node.untried)))
+        else:
+            node.untried.remove(action)
         game = self.game
         game.load(node.state)
         trail = []
@@ -193,6 +283,7 @@ class MCTSPlanner:
             child.terminal, child.status = True, "goal"
         else:
             child.untried = list(self.actions)
+        self._evaluate(child, node.history)
         node.children.append(child)
         if node.status == "open":
             node.status = "expanded"
@@ -240,6 +331,7 @@ class MCTSPlanner:
                 child.terminal, child.status = True, "goal"
             else:
                 child.untried = list(self.actions)
+            self._evaluate(child, node.history)
             node.children.append(child)
             if node.status == "open":
                 node.status = "expanded"
@@ -266,6 +358,20 @@ class MCTSPlanner:
         node.rollout = (depth, info.dead)
         return self._score(info, start_power, depth), frames
 
+    def _leaf_score(self, node: Node) -> tuple[float, int]:
+        """Step 3 with a network: the node's own score plus the progress the network expects.
+
+        ``rollout_mix`` > 0 blends in a random rollout's score as well.
+        """
+        own = self._score(node.info, self.root.info.power, node.depth)
+        if node.terminal:
+            return own, 0
+        score = own + node.value
+        if self.rollout_mix <= 0:
+            return score, 0
+        rolled, frames = self._rollout(node)
+        return self.rollout_mix * rolled + (1 - self.rollout_mix) * score, frames
+
     def _backup(self, node: Node, score: float) -> None:
         """Step 4: add the score to every node from ``node`` up to the root."""
         self.low, self.high = min(self.low, score), max(self.high, score)
@@ -287,6 +393,7 @@ class MCTSPlanner:
         info = self.game.info()
         root = Node(state, info, trail=[(info.x, info.y)], untried=list(self.actions))
         root.grounded = int(self.game.ram[_FLOAT_STATE]) == 0
+        self._evaluate(root, None)
         return root
 
     def advance(self, action: int, state: bytes) -> None:
@@ -333,6 +440,16 @@ class MCTSPlanner:
         rollout_frames = 0
         for _ in range(self.simulations):
             leaf = self._select(root)
+            if self.net is not None:
+                if isinstance(leaf, tuple):
+                    leaf = self._expand(*leaf)
+                record = root.best_score
+                score, frames = self._leaf_score(leaf)
+                rollout_frames += frames
+                if self.graft and frames and score > record and not leaf.terminal:
+                    self._graft(leaf, self._last_rollout, score)
+                self._backup(leaf, score)
+                continue
             if leaf.untried and not leaf.terminal:
                 leaf = self._expand(leaf)
             record = root.best_score
@@ -359,6 +476,9 @@ class MCTSPlanner:
         """The move to play: the root's most-visited child that isn't dead."""
         children = result.root.children
         alive = [kid for kid in children if kid.status != "dead"] or children
+        if not alive and self.net is not None and result.root.prior is not None:
+            # No search (simulations=0): the network alone picks.
+            return self.actions[int(np.argmax(result.root.prior))]
         if not alive:
             return RUN
         return max(alive, key=lambda kid: (kid.visits, kid.q(self.backup))).action
