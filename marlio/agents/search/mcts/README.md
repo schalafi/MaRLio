@@ -124,6 +124,25 @@ jump that lands on a platform keeps going right. It never died on 1-3.
 The difficulty strip under it shows the tree size per move (it grows when
 the reused subtree is big), and `--map` saves the whole-level heat map.
 
+## The four steps, animated
+
+`scripts/animate_mcts.py` slows one search down (1-1, between the pipes,
+50 simulations) so each step can be followed: the selected path lights up
+in the tree, the new node pops in, the rollout plays as the real game and
+its path stays on the picture (green: Mario survived, red: he died), and
+the backup lights each node on the way to the root. The table under the
+tree shows the root's six moves: visits and best score, and while
+selecting, the UCB sum (how good + exploration bonus) that picks one. At
+the end MCTS plays its most-visited move and goes on for real.
+
+```bash
+uv run python scripts/animate_mcts.py --record videos/mcts-steps-1-1.mp4
+uv run python scripts/animate_mcts.py --at-x 200 --where ", before the first Goomba"
+```
+
+The first 6 simulations have no choice to make (the root still has
+untried moves), so the default shows simulations 1-2 and 7-9 in full.
+
 ## Files
 
 - `planner.py`: `MCTSPlanner` (select, expand, rollout, back up, `advance`
@@ -131,6 +150,7 @@ the reused subtree is big), and `--map` saves the whole-level heat map.
 - `agent.py`: `play_level`, search then move, with optional whole-level
   rewind (same as A\*'s); runs are saved as `PlayResult` and replayed with
   `astar.agent.replay`.
+- `animation.py` + `scripts/animate_mcts.py`: the four-step animation.
 - `scripts/play_mcts.py`: watch, record (with sound and the 10 s outro),
   replay.
 

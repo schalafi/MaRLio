@@ -212,3 +212,20 @@ def test_saved_mcts_runs_replay(game):
         assert plan.algorithm == "mcts"
         if (plan.world, plan.stage) == (game.world, game.stage):
             assert replay(game, plan).cleared
+
+
+def test_mcts_animation_records_the_four_steps_and_draws(game):
+    from marlio.agents.search.mcts.animation import MCTSAnimation, record_search
+    from marlio.agents.search.mcts.planner import MCTSPlanner
+
+    game.load(game.start)
+    state, screen = game.save(), game.screen()
+    planner = MCTSPlanner(game, simulations=12, horizon=8, seed=0, graft=False)
+    result, sims = record_search(planner, state, keep_frames=1)
+    assert len(sims) == 12 and result.root.visits == 12
+    assert not sims[0].root_ucb and sims[6].root_ucb        # 6 moves to try before UCB chooses
+    assert sims[0].frames and not sims[1].frames
+    assert sims[-1].stats[id(result.root)][0] == 12
+    anim = MCTSAnimation(result, sims, screen, game.info().screen_left, "test", 8, size=(960, 540))
+    for phase in ("select", "expand", "roll out", "back up", "done"):
+        assert anim.frame(6, phase, "text", backed=1).shape == (540, 960, 3)
