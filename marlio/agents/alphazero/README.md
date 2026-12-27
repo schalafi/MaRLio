@@ -273,3 +273,39 @@ AlphaZero.
 
 The run can be stopped and started again: it carries on after the last
 finished round (`net_latest.json`).
+
+### Results (Alan's Mac mini, 10 cores, 12 rounds in 57.5 min, 2026-12-27)
+
+`trained/az-selfplay.json` is the network after round 12; `trained/az-selfplay-log.csv`
+has one row per round, `az-selfplay-tests.csv` every test game, and
+`az-selfplay-tests/` the buttons of the last round's tests plus the fastest clears.
+
+| Round | Rollout mix | Self-play games cleared (of 40) | 1-1, net + 32 sims | 1-3, net + 32 sims | 1-1 alone, best x | 1-3 alone, best x |
+|---|---|---|---|---|---|---|
+| 1 | 0.50 | 4 | 2/3 | 2/3 | 315 | 291 |
+| 3 | 0.38 | 19 | 0/3 | 0/3 (x 905) | 434 | 291 |
+| 5 | 0.25 | 12 | 3/3 | 0/3 (x 1,464) | 595 | 291 |
+| 6 | 0.19 | 22 | 3/3 | 3/3 | 675 | 291 |
+| 9 | **0** | 31 | **3/3** | **3/3** | 673 | 381 |
+| 12 | **0** | 28 | **3/3** | **3/3** | 595 | 379 |
+
+What this shows:
+
+* **The value network learned to replace the rollouts.** With no rollouts,
+  an *untrained* network's search got stuck at the tall pipe of 1-1 (x 723)
+  and at the start of 1-3 (x 291). After self-play the same search, now
+  guided by the trained network, clears both levels every time (1-1 in 298
+  moves, 1-3 in 209). Self-play went from clearing 4 of its 40 games to ~30.
+* **It is cheap.** A test game now takes seconds: 32 simulations a move, no
+  rollouts, ~3.5 ms a simulation. Plain MCTS needed 50 simulations a move
+  with rollouts, ~10x the compute, about 5-7 min a level on one core.
+* **The network alone doesn't clear a level yet** (best x 595-1,123 on 1-1,
+  ~380 on 1-3). The policy agrees with the search 98% of the time on
+  held-out moments, but small mistakes add up without a search to catch them.
+* **Caveat: this may be memorising, not general play.** The tests start at
+  the level start, and the three start delays (0, 12, 24 frames) give
+  *identical* games: in Super Mario Bros enemies appear when the screen
+  scrolls to them, not on a clock, so standing still at the very start
+  changes nothing. Each test row is really one game per level, and the
+  held-out samples come from the same two levels. The real check is a
+  level the network never trained on.
