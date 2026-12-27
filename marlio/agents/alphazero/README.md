@@ -24,7 +24,7 @@ This folder holds the first two steps of the plan
 | 1 | What the network sees, and the network itself | `features.py`, `network.py` |
 | 2 | MCTS guided by the network (`--net`) | `marlio/agents/search/mcts/planner.py` |
 | 3 | Head start: train on plain MCTS's choices | `data.py`, `train.py`, `scripts/collect_mcts_data.py`, `train_net.py`, `eval_net.py` |
-| 4 | Self-play: play, learn, repeat | *next* |
+| 4 | Self-play: play, learn, repeat | `selfplay.py`, `scripts/train_alphazero.py` |
 | 5 | Videos of what the network is thinking | *next* |
 
 Steps 1 and 2 give an **untrained** network, which knows nothing, and a
@@ -229,3 +229,47 @@ What this shows:
 
 That second problem is the reason AlphaZero trains on its **own** games
 (self-play, step 4): the moments where it goes wrong become its training data.
+
+## Step 4: self-play (play, learn, repeat)
+
+```bash
+uv run python scripts/train_alphazero.py --out runs/az-selfplay      # 12 rounds on 1-1 and 1-3
+uv run python scripts/play_mcts.py --plan runs/az-selfplay/tests/round_12_1-1_sims0_delay0.json
+```
+
+Every **round** has three parts (`scripts/train_alphazero.py`, `selfplay.py`):
+
+1. **Play.** 20 games per level, in parallel, with MCTS guided by the
+   current network (32 simulations a move). Each game starts at the level
+   start (30%) or somewhere along a known winning run, after standing still
+   0-30 frames. It ends when Mario dies, reaches the flag, or makes no new
+   progress for 60 moves (4 s): being **stuck** is a real outcome, and its
+   moments (progress to come: about 0) are exactly what the head start never
+   saw. Every move is a sample, as in step 3.
+2. **Learn.** 6 passes over the games of the last 4 rounds (older games came
+   from a weaker network). The network keeps learning from where it was:
+   one network, getting better round after round.
+3. **Test.** Each level from the start (standing still 0, 12 and 24 frames),
+   with no randomness: the **network alone**, and **network + 32 simulations**.
+   One row per round goes to `log.csv`, one per test game to `tests.csv`, and
+   every test game's buttons to `tests/`, ready for a video.
+
+**Exploration**, because the game is deterministic and a network that always
+picks the same move plays the same game forever: random start points and
+delays; **root noise** (25% of the root's policy is replaced by random
+Dirichlet noise, so the search sometimes looks hard at a move the network
+dislikes); and the first 15 moves of a game are drawn at random in
+proportion to the search's visits. Tests use none of this.
+
+**Rollouts are phased out.** An untrained network with half rollouts
+already clears both levels (step 3's table), so round 1 starts there:
+`rollout_mix` 0.5, then lower every round, reaching 0 (network value
+only) at round 9. If the network learns, the search keeps clearing the
+levels as the rollouts go; if it doesn't, the tests show where it fails.
+
+**Policy target:** the move played (as in step 3, where the search's visit
+split was too flat to learn from); `--policy-target visits` is textbook
+AlphaZero.
+
+The run can be stopped and started again: it carries on after the last
+finished round (`net_latest.json`).

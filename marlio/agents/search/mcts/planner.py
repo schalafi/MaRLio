@@ -107,6 +107,7 @@ class Node:
     # over the planner's actions, and its value (progress to come, in px).
     history: tuple | None = None
     prior: np.ndarray | None = None
+    clean_prior: np.ndarray | None = None   # the policy before root noise was added
     value: float = 0.0
 
     def q(self, backup: str) -> float:
@@ -164,7 +165,8 @@ class MCTSPlanner:
     def __init__(self, game: Game, simulations: int = 100, horizon: int = 20, c: float = 0.5,
                  backup: str = "max", actions: tuple[tuple[str, int], ...] = ACTIONS,
                  frames_per_action: int = FRAMES_PER_ACTION, seed: int = 0, graft: bool = True,
-                 net=None, c_puct: float = 1.5, rollout_mix: float = 0.0):
+                 net=None, c_puct: float = 1.5, rollout_mix: float = 0.0, root_noise: float = 0.0,
+                 noise_alpha: float = 0.3):
         if backup not in ("max", "mean"):
             raise ValueError(f"backup must be max or mean, got {backup!r}")
         self.game = game
@@ -183,6 +185,10 @@ class MCTSPlanner:
         self.net = net
         self.c_puct = c_puct
         self.rollout_mix = rollout_mix
+        # Self-play exploration (AlphaZero): mix random Dirichlet noise into the
+        # root's policy, so the search sometimes looks at moves the network dislikes.
+        self.root_noise, self.noise_alpha = root_noise, noise_alpha
+        self.noise = np.random.default_rng(seed)
         if net is not None and tuple(net.actions) != tuple(self.actions):
             raise ValueError("the network's actions don't match the planner's menu")
 
@@ -434,6 +440,11 @@ class MCTSPlanner:
             self.root = self._new_root(state)
             self.low, self.high = math.inf, -math.inf
         root = self.root
+        if self.net is not None and self.root_noise > 0 and root.prior is not None:
+            if root.clean_prior is None:
+                root.clean_prior = root.prior
+            noise = self.noise.dirichlet([self.noise_alpha] * len(self.actions))
+            root.prior = (1 - self.root_noise) * root.clean_prior + self.root_noise * noise
         if banned:
             root.untried = [action for action in root.untried if action not in banned]
             root.children = [kid for kid in root.children if kid.action not in banned]

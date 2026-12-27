@@ -118,8 +118,13 @@ def train_step(net: PolicyValueNet, x, policy, value, state: dict, lr: float, we
 
 def train(net: PolicyValueNet, data: dict, epochs: int = 40, batch: int = 256, lr: float = 1e-3,
           weight_decay: float = 1e-4, value_weight: float = 1.0, validation: float = 0.15,
-          seed: int = 0, log=print) -> list[dict]:
-    """Train ``net`` on ``data`` (from ``load_samples``); keeps the best-validation weights. Returns one row per epoch."""
+          seed: int = 0, log=print, keep_best: bool = True) -> list[dict]:
+    """Train ``net`` on ``data`` (from ``load_samples``). Returns one row per epoch.
+
+    ``keep_best``: end with the weights of the epoch with the lowest held-out
+    loss (for the head start); otherwise with the last epoch's (self-play,
+    where every round brings new games anyway).
+    """
     rng = np.random.default_rng(seed)
     groups = np.unique(data["group"])
     held = set(rng.choice(groups, size=max(1, round(validation * len(groups))), replace=False).tolist())
@@ -148,6 +153,7 @@ def train(net: PolicyValueNet, data: dict, epochs: int = 40, batch: int = 256, l
         if v_loss.total < best:
             best, best_weights = v_loss.total, [p.copy() for p in _params(net)]
             rows[-1]["kept"] = True
-    for param, saved in zip(_params(net), best_weights):
-        param[...] = saved
+    if keep_best:
+        for param, saved in zip(_params(net), best_weights):
+            param[...] = saved
     return rows

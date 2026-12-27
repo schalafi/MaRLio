@@ -222,3 +222,38 @@ def test_played_move_targets_pick_the_most_visited_combo():
     spec.loader.exec_module(module)
     visits = np.array([[0.2, 0.4, 0.1, 0.1, 0.1, 0.1], [0.3, 0.3, 0.1, 0.1, 0.1, 0.1]], np.float32)
     assert np.allclose(module.played_moves(visits), [[0, 1, 0, 0, 0, 0], [0.5, 0.5, 0, 0, 0, 0]])
+
+
+def test_rollout_mix_falls_over_the_rounds():
+    from marlio.agents.alphazero.selfplay import mix_for
+
+    assert [round(mix_for(r, 0.5, 0.0, 4), 3) for r in range(6)] == [0.5, 0.375, 0.25, 0.125, 0.0, 0.0]
+
+
+def test_root_noise_changes_the_root_policy_only(game):
+    from marlio.agents.search.mcts.planner import MCTSPlanner
+
+    game.load(game.start)
+    planner = MCTSPlanner(game, simulations=8, horizon=8, net=PolicyValueNet(), root_noise=0.25, seed=3)
+    result = planner.search(game.start)
+    assert np.allclose(result.root.clean_prior, 1 / 6)
+    assert not np.allclose(result.root.prior, 1 / 6) and abs(result.root.prior.sum() - 1) < 1e-6
+    assert all(np.allclose(n.prior, 1 / 6) for n in result.nodes[1:] if n.prior is not None)
+
+
+def test_a_self_play_game_saves_samples_and_a_replayable_plan(tmp_path):
+    import json
+    import subprocess
+    import sys
+
+    job = {"level": "1-1", "net": "untrained", "simulations": 4, "rollout_mix": 0.5, "seed": 1,
+           "delay": 8, "from_start": 1.0, "explore_moves": 3, "root_noise": 0.25, "stuck": 10,
+           "max_moves": 40, "path": str(tmp_path / "g.npz"), "plan": str(tmp_path / "g.json")}
+    code = ("import json, sys; from marlio.agents.alphazero.selfplay import play_game; "
+            "print(json.dumps(play_game(json.loads(sys.argv[1]))))")
+    out = subprocess.run([sys.executable, "-c", code, json.dumps(job)], check=True, capture_output=True,
+                         text=True, cwd=Path(__file__).parent.parent).stdout
+    row = json.loads(out.strip().splitlines()[-1])
+    assert row["moves"] > 0 and row["ended"] in ("died", "cleared", "stuck", "moves")
+    plan = json.loads((tmp_path / "g.json").read_text())
+    assert plan["actions"][:2] == [0, 0] and len(plan["actions"]) == row["moves"] + 2
