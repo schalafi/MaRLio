@@ -35,7 +35,8 @@ def run_one(job: dict) -> dict:
     world, stage = (int(p) for p in job["level"].split("-"))
     game = Game(world, stage)
     net = load_net(job["net"])
-    planner = MCTSPlanner(game, simulations=job["simulations"], net=net, seed=job["run"])
+    planner = MCTSPlanner(game, simulations=job["simulations"], net=net, seed=job["run"],
+                          rollout_mix=job.get("rollout_mix", 0.0))
     result = PlayResult(world, stage, planner.frames, algorithm="alphazero")
     # Stand still first. Saved runs hold every action for 4 frames, so the
     # delay is whole "nothing" moves (0-7 moves = 0-28 frames), and a replay
@@ -69,7 +70,7 @@ def run_one(job: dict) -> dict:
     result.save(job["plan"])
     return {"level": job["level"], "simulations": job["simulations"], "run": job["run"],
             "delay_frames": job["delay"] // planner.frames * planner.frames,
-            "outcome": outcome, "x": result.x, "game_seconds": round(result.frames / 60, 1),
+            "rollout_mix": job.get("rollout_mix", 0.0), "outcome": outcome, "x": result.x, "game_seconds": round(result.frames / 60, 1),
             "wall_seconds": round(time.perf_counter() - started, 1)}
 
 
@@ -81,6 +82,8 @@ def main():
     parser.add_argument("--simulations", type=int, nargs="+", default=[0, 10, 50])
     parser.add_argument("--stuck", type=int, default=150, help="stop after this many moves with no new x (default 150, 10 s)")
     parser.add_argument("--max-moves", type=int, default=1500)
+    parser.add_argument("--rollout-mix", type=float, default=0.0,
+                        help="blend random rollouts into the value, 0..1 (default 0: value only)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     parser.add_argument("--out", default="runs/az-eval")
@@ -91,7 +94,7 @@ def main():
     rng = random.Random(args.seed)
     delays = [rng.randint(0, 30) for _ in range(args.runs)]
     jobs = [{"net": args.net, "level": level, "simulations": sims, "run": k, "delay": delays[k],
-             "stuck": args.stuck, "max_moves": args.max_moves,
+             "stuck": args.stuck, "max_moves": args.max_moves, "rollout_mix": args.rollout_mix,
              "plan": str(out / f"{level}-sims{sims}-run{k}.json")}
             for level in args.levels for sims in args.simulations for k in range(args.runs)]
     rows = []
@@ -105,7 +108,7 @@ def main():
         writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         writer.writeheader()
         writer.writerows(rows)
-    print(f"\n{args.net}")
+    print(f"\n{args.net}" + (f", rollout mix {args.rollout_mix:g}" if args.rollout_mix else ""))
     print("level  simulations  cleared  median x  best x")
     for level in args.levels:
         for sims in args.simulations:

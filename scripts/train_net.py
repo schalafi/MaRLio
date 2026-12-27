@@ -18,6 +18,18 @@ from marlio.agents.alphazero.network import PolicyValueNet, load_net
 from marlio.agents.alphazero.train import train
 
 
+def played_moves(visits):
+    """The move the search played at each sample: its most-visited combo (shared on a tie).
+
+    Plain MCTS's 50 simulations split almost evenly over the combos (on 1-1
+    its top combo gets ~32% of them on average), because many moves are
+    about as good, mid-jump above all. That split tells the network little,
+    so by default it copies the decision itself instead ("behaviour cloning").
+    """
+    top = visits == visits.max(axis=1, keepdims=True)
+    return (top / top.sum(axis=1, keepdims=True)).astype(visits.dtype)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("data", nargs="+", help="folders of stretch_*.npz files")
@@ -29,11 +41,16 @@ def main():
     parser.add_argument("--weight-decay", type=float, default=1e-4)
     parser.add_argument("--value-weight", type=float, default=1.0)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--policy-target", choices=("played", "visits"), default="played",
+                        help="what the policy copies: the move plain MCTS played (default), or how its "
+                             "simulations split over the combos (AlphaZero's usual target)")
     args = parser.parse_args()
 
     paths = sorted(p for folder in args.data for p in Path(folder).glob("stretch_*.npz"))
     data = load_samples(paths)
     print(f"{len(data['x']):,} samples from {len(paths)} stretches in {', '.join(args.data)}")
+    if args.policy_target == "played":
+        data["policy"] = played_moves(data["policy"])
     net = PolicyValueNet(seed=args.seed) if args.start == "untrained" else load_net(args.start)
     started = time.perf_counter()
     rows = train(net, data, epochs=args.epochs, batch=args.batch, lr=args.lr,

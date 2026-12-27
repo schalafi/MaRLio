@@ -212,3 +212,13 @@ def test_collect_and_evaluate_scripts_run(tmp_path):
                                        "delay": 9, "stuck": 150, "max_moves": 5,
                                        "plan": str(tmp_path / "p.json")})
     assert row["outcome"] == "out of moves" and row["delay_frames"] == 8
+
+
+def test_played_move_targets_pick_the_most_visited_combo():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("train_net", Path(__file__).parent.parent / "scripts" / "train_net.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    visits = np.array([[0.2, 0.4, 0.1, 0.1, 0.1, 0.1], [0.3, 0.3, 0.1, 0.1, 0.1, 0.1]], np.float32)
+    assert np.allclose(module.played_moves(visits), [[0, 1, 0, 0, 0, 0], [0.5, 0.5, 0, 0, 0, 0]])
