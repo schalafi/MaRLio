@@ -309,3 +309,20 @@ What this shows:
   changes nothing. Each test row is really one game per level, and the
   held-out samples come from the same two levels. The real check is a
   level the network never trained on.
+
+### On levels it never trained on (1-2, 1-4, 2-1)
+
+One run per setting (the start delay doesn't change the game), furthest x reached:
+
+| Level | Self-play net alone | Self-play net + 32 sims | Self-play net + 100 sims | Untrained, value only, 100 sims | Untrained + half rollouts, 32 sims |
+|---|---|---|---|---|---|
+| 1-2 | 292 | 290 | 1,730 | 2,675 | **cleared** |
+| 1-4 | 38 | 38 | **cleared** | 451 | **cleared** |
+| 2-1 | 323 | 1,635 | 3,026 | 473 | **cleared** |
+
+So the network **learned some of it in general and memorised the rest**. On 2-1 and 1-4
+its value guides a no-rollout search much further than an untrained one
+(and clears 1-4). But with only 32 simulations it stalls early on all three (on 1-4 it
+never leaves the start), and random rollouts are still the safer judge on a new level.
+Training on two levels is not enough to play Mario in general: the next step is
+self-play on more levels at once.
