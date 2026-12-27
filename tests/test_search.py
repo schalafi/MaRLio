@@ -160,3 +160,72 @@ def test_futures_explainer_cuts_out_mario_and_scores_in_seconds(game):
         if ex.steps[k + 1].node in ex.steps[k].children:
             assert best is ex.steps[k + 1].node
     assert ex.frame(0, shown=3, grow=0.5, caption="hi").shape == (540, 960, 3)
+
+
+def test_mcts_tree_counts_visits_and_avoids_the_first_goomba(game):
+    from marlio.agents.search.mcts.planner import MCTSPlanner
+
+    game.load(game.start)
+    for _ in range(14):                 # run right until the first Goomba is close (x 168)
+        game.step(RUN_RIGHT, 4)
+    planner = MCTSPlanner(game, simulations=60, horizon=16, seed=1, graft=False)
+    result = planner.search()
+    root = result.root
+    assert root.visits == 60
+    assert sum(kid.visits for kid in root.children) == 60   # every simulation adds one node below the root
+    assert result.nodes[0] is root and len(result.nodes) == 61
+    assert all(node.depth == len(node.path()) for node in result.nodes)
+    # The move MCTS plays doesn't die right away, and the tree is drawable.
+    action = planner.move(result)
+    child = next(kid for kid in root.children if kid.action == action)
+    assert child.status != "dead"
+    frame = SearchDisplay(scale=1, title="MCTS", budget=200).draw(game.screen(), game.info().screen_left, result)
+    assert frame.shape == (224 + 50, 240 + 180, 3)
+    # Grafting keeps record-breaking rollouts as branches: a deeper tree.
+    grafted = MCTSPlanner(game, simulations=60, horizon=16, seed=1).search(result.root.state)
+    assert len(grafted.nodes) > 61
+    assert max(node.depth for node in grafted.nodes) > max(node.depth for node in result.nodes)
+
+
+def test_mcts_keeps_the_subtree_of_the_move_played(game):
+    from marlio.agents.search.mcts.planner import MCTSPlanner
+
+    game.load(game.start)
+    planner = MCTSPlanner(game, simulations=30, horizon=12, seed=0)
+    result = planner.search()
+    action = planner.move(result)
+    kept = next(kid for kid in result.root.children if kid.action == action)
+    game.load(result.root.state)
+    game.step(action, planner.frames)
+    planner.advance(action, game.save())
+    assert planner.root is kept and kept.parent is None and kept.depth == 0
+    again = planner.search()
+    assert again.root is kept and again.root.visits == kept.visits >= 30
+
+
+def test_saved_mcts_runs_replay(game):
+    for level in ("1-1", "1-3"):
+        path = Path(__file__).parent.parent / "trained" / f"mcts-{level}.json"
+        if not path.exists():
+            continue
+        plan = PlayResult.load(path)
+        assert plan.algorithm == "mcts"
+        if (plan.world, plan.stage) == (game.world, game.stage):
+            assert replay(game, plan).cleared
+
+
+def test_mcts_animation_records_the_four_steps_and_draws(game):
+    from marlio.agents.search.mcts.animation import MCTSAnimation, record_search
+    from marlio.agents.search.mcts.planner import MCTSPlanner
+
+    game.load(game.start)
+    state, screen = game.save(), game.screen()
+    planner = MCTSPlanner(game, simulations=12, horizon=8, seed=0, graft=False)
+    result, sims = record_search(planner, state, keep_frames=1)
+    assert len(sims) == 12 and result.root.visits == 12
+    assert not sims[0].root_ucb and sims[6].root_ucb        # 6 moves to try before UCB chooses
+    assert sims[0].frames and not sims[1].frames
+    assert sims[-1].stats[id(result.root)][0] == 12
+    anim = MCTSAnimation(result, sims, screen, game.info().screen_left, "test", 8, size=(960, 540))
+    for phase in ("select", "expand", "roll out", "back up", "done"):
+        assert anim.frame(6, phase, "text", backed=1).shape == (540, 960, 3)

@@ -57,7 +57,7 @@ marlio/
       game.py         stable-retro game with save()/load() at any moment
       display.py      draws a search tree over the game
       astar/          A* that re-plans every 4 frames (clears 1-1, 1-4, 2-1)
-      mcts/           planned
+      mcts/           Monte Carlo Tree Search (clears 1-1, 1-3)
       goexplore/      planned
   video.py        live window at game speed, and .mp4 recording
   sound.py        the game's sound for recordings (stable-retro in lockstep with nes-py)
