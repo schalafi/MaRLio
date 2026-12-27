@@ -25,7 +25,7 @@ This folder holds the first two steps of the plan
 | 2 | MCTS guided by the network (`--net`) | `marlio/agents/search/mcts/planner.py` |
 | 3 | Head start: train on plain MCTS's choices | `data.py`, `train.py`, `scripts/collect_mcts_data.py`, `train_net.py`, `eval_net.py` |
 | 4 | Self-play: play, learn, repeat | `selfplay.py`, `scripts/train_alphazero.py` |
-| 5 | Videos of what the network is thinking | *next* |
+| 5 | Videos of what the network is thinking | `display.py`, `scripts/render_az_clip.py` |
 
 Steps 1 and 2 give an **untrained** network, which knows nothing, and a
 search that can use any network. Step 3 trains it by copying plain MCTS.
@@ -326,3 +326,21 @@ its value guides a no-rollout search much further than an untrained one
 never leaves the start), and random rollouts are still the safer judge on a new level.
 Training on two levels is not enough to play Mario in general: the next step is
 self-play on more levels at once.
+
+## Step 5: clips of what the network thinks
+
+```bash
+uv run python scripts/render_az_clip.py trained/az-selfplay-tests/rounds/round_06_1-1_sims32_delay0.json \
+    --net trained/az-selfplay-rounds/net_round_06.json --title "Self-play round 6 of 12" \
+    --subtitle "network + 32 simulations, 19% rollouts" --record clips/r06-1-1.mp4
+```
+
+The renderer replays a saved test game, which is the same game because the emulator is deterministic. At every move it
+shows the network the input it had then. The panel (`display.py`) shows:
+
+- its 13x13 view, plus the 3 moves before;
+- its policy bars, with the move actually played in yellow (with search on, the search can overrule the policy);
+- its value, the progress it expects in the next ~7 s.
+
+`--clean` records the game only. The round networks are in `trained/az-selfplay-rounds/`, and every round's test
+games are in `trained/az-selfplay-tests/rounds/`.
