@@ -166,3 +166,9 @@ Reference: Jacobsen, Greve & Togelius, *Monte Mario: Platforming with MCTS*
 (GECCO 2014). Its tweaks for Mario include macro actions and "mixmax"
 backups (mixing the best score into the average); ours goes all the way
 to the best score.
+
+## With a neural network (AlphaZero)
+
+`--net` guides this same search with a policy/value network: PUCT
+instead of UCB1, and the network's value instead of the random rollouts.
+Without `--net` nothing changes. See `marlio/agents/alphazero/README.md`.

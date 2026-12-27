@@ -12,6 +12,15 @@ plays the move it visited most. The panel shows the tree: thicker branches
 were visited more, red ones end in death, yellow is the most-visited path.
 See ``marlio/agents/search/mcts/README.md``.
 
+``--net`` adds a neural network, the AlphaZero way: its policy tells the
+search which combos to try first (PUCT) and its value replaces the random
+rollouts. ``--net untrained`` uses a fresh network that knows nothing yet;
+``--net nets/x.json`` a saved one. ``--net ... --simulations 0`` lets the
+network play alone, with no search. See ``marlio/agents/alphazero/README.md``.
+
+    python scripts/play_mcts.py --net untrained --no-render
+    python scripts/play_mcts.py --net untrained --rollout-mix 0.5 --no-render
+
 ``--record`` saves what the window shows to an .mp4 with the game's sound;
 after the flag the game keeps playing for ``--outro`` seconds (default 10).
 The buttons played are saved (``--save-plan``, default
@@ -63,6 +72,14 @@ def main():
                         help="start every move with an empty tree instead of keeping the subtree")
     search.add_argument("--max-seconds", type=float, default=400,
                         help="give up after this many seconds of game time (default 400, the level's clock)")
+    network = parser.add_argument_group("neural network (AlphaZero)")
+    network.add_argument("--net", metavar="JSON", help="guide the search with a network: a saved one, "
+                         "or 'untrained' for a fresh one (default: none, plain MCTS)")
+    network.add_argument("--c-puct", type=float, default=1.5,
+                         help="with --net: PUCT exploration constant (default 1.5)")
+    network.add_argument("--rollout-mix", type=float, default=0.0,
+                         help="with --net: how much of a random rollout to blend into the network's "
+                              "value, 0..1 (default 0: value only)")
     show = parser.add_argument_group("showing and recording")
     show.add_argument("--no-render", action="store_true", help="don't open a window")
     show.add_argument("--no-tree", action="store_true", help="show the game only, without the tree and strip")
@@ -83,7 +100,7 @@ def main():
     game = Game(world, stage)
     drawing = not args.no_render or args.record
     budget = max(200, 3 * args.simulations)
-    display = SearchDisplay(scale=args.scale, title="MCTS", budget=budget, legend=LEGEND,
+    display = SearchDisplay(scale=args.scale, title="MCTS + network" if args.net else "MCTS", budget=budget, legend=LEGEND,
                             subtitle="left = now, right = later; thicker = visited more")
     level_map = LevelMap(budget=budget)
     map_path = args.map or (str(Path(args.record).with_suffix(".map.png")) if args.record else None)
@@ -134,8 +151,15 @@ def main():
     if args.plan:
         result = replay(game, saved, on_frame=on_frame)
     else:
+        net = None
+        if args.net:
+            from marlio.agents.alphazero.network import load_net
+
+            net = load_net(args.net)
+            print(f"network: {args.net} ({net.weight_count:,} weights)")
         planner = MCTSPlanner(game, simulations=args.simulations, horizon=args.horizon, c=args.c,
-                              backup=args.backup, seed=args.seed, graft=not args.no_graft)
+                              backup=args.backup, seed=args.seed, graft=not args.no_graft,
+                              net=net, c_puct=args.c_puct, rollout_mix=args.rollout_mix)
         result = play_level(planner, max_frames=int(args.max_seconds * NES_FPS), on_frame=on_frame,
                             rewind=args.rewind, on_rewind=on_rewind, reuse_tree=not args.fresh)
         path = Path(args.save_plan or f"runs/mcts-{world}-{stage}.json")
