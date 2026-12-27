@@ -187,3 +187,45 @@ uv run python scripts/train_net.py runs/az-data/1-1 --out trained/az-head-start-
 uv run python scripts/eval_net.py trained/az-head-start.json --out runs/az-eval/both
 uv run python scripts/play_mcts.py --plan runs/az-eval/both/1-1-sims0-run0.json   # watch a run
 ```
+
+### Results (Alan's Mac mini, 10 cores, 2026-12-27)
+
+Data: 10,527 samples (6,588 from 1-1, 3,939 from 1-3), from 80 stretches,
+collected in 16 min. Training takes seconds.
+
+**First try: copy the visit split. It didn't learn the policy.** Plain
+MCTS spreads its 50 simulations almost evenly over the combos. On 1-1 its
+top combo gets ~32% of them on average, because mid-jump most combos are
+about as good. The policy loss went from 1.79 (= ln 6, a uniform guess) to
+1.78: there was almost nothing to copy. No network cleared a level, and none
+beat the untrained one. So `train_net.py` now copies **the move played** by
+default (`--policy-target played`; `visits` is the old target).
+
+**Second try: copy the move played** (3 runs per setting, x = furthest x reached):
+
+| Network | Search | 1-1 | 1-3 |
+|---|---|---|---|
+| untrained | alone (no search) | dies, x 315 | dies, x 291 |
+| head start (both levels) | alone (no search) | x 722 | x 750 |
+| untrained | 50 sims, value only | stuck, x 723 | x 291 |
+| head start (both levels) | 50 sims, value only | x 1,412 | x 385 |
+| head start (both levels) | 10 / 50 sims, half rollouts | cleared 0/3, 1/3 | 0/3 (x 888-933) |
+| **untrained** | **10 / 50 sims, half rollouts** | **cleared 3/3, 3/3** | **cleared 3/3, 3/3** |
+
+What this shows:
+
+* The head start **did teach something**: the network alone goes 2.3x
+  (1-1) and 2.6x (1-3) further than an untrained one, and its value lets a
+  value-only search pass the tall pipe on 1-1 (x 1,412 against 723).
+* It is **not enough to clear a level**, and with half rollouts its guidance
+  **hurts**: the untrained network clears every run, the trained one 1 of 12.
+* Why, most likely: (1) it **overfits**. The held-out policy loss is lowest
+  around epochs 27-37 (1.62), then rises while the training loss keeps falling,
+  and the top move agrees with MCTS only ~45% of the time. ~10k samples from 80
+  near-identical stretches is little data. (2) **It only saw MCTS's winning path.**
+  When the search tries a move MCTS never made (standing at a pipe, a bad jump),
+  the network is guessing about a moment it has never seen. A confident wrong
+  prior then pulls the search away from what the rollouts would find.
+
+That second problem is the reason AlphaZero trains on its **own** games
+(self-play, step 4): the moments where it goes wrong become its training data.
