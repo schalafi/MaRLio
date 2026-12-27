@@ -1,0 +1,7 @@
+level,simulations,run,delay_frames,rollout_mix,outcome,x,game_seconds,wall_seconds
+1-2,32,0,24,0.0,stuck,482,13.1,6.2
+1-2,100,0,24,0.0,stuck,2675,28.2,36.0
+1-4,32,0,24,0.0,died,452,3.5,1.9
+1-4,100,0,24,0.0,died,451,3.1,4.3
+2-1,32,0,24,0.0,died,338,2.8,1.4
+2-1,100,0,24,0.0,died,473,3.1,4.4

@@ -1,0 +1,4 @@
+level,simulations,run,delay_frames,rollout_mix,outcome,x,game_seconds,wall_seconds
+1-2,32,0,24,0.5,cleared,3161,21.2,114.7
+1-4,32,0,24,0.5,cleared,2260,13.4,69.9
+2-1,32,0,24,0.5,cleared,3193,20.3,101.6
