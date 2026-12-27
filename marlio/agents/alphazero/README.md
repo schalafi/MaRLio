@@ -23,12 +23,12 @@ This folder holds the first two steps of the plan
 |---|---|---|
 | 1 | What the network sees, and the network itself | `features.py`, `network.py` |
 | 2 | MCTS guided by the network (`--net`) | `marlio/agents/search/mcts/planner.py` |
-| 3 | Head start: train on plain MCTS's choices | *next* |
+| 3 | Head start: train on plain MCTS's choices | `data.py`, `train.py`, `scripts/collect_mcts_data.py`, `train_net.py`, `eval_net.py` |
 | 4 | Self-play: play, learn, repeat | *next* |
 | 5 | Videos of what the network is thinking | *next* |
 
-Nothing is trained yet: steps 1 and 2 give an **untrained** network, which
-knows nothing, and a search that can use any network.
+Steps 1 and 2 give an **untrained** network, which knows nothing, and a
+search that can use any network. Step 3 trains it by copying plain MCTS.
 
 ## Step 1a: what the network sees (`features.py`)
 
@@ -135,3 +135,55 @@ savestate, play 4 frames, read Mario's info after each) is ~2.5 ms, the grid
 this sandbox it is about twice that, so the training estimates in the plan may
 be ~2x low (still under an hour or two on the Mac for 1-1, a few dollars at
 most on Modal).
+
+## Step 3: a head start, by copying plain MCTS
+
+Self-play (step 4) starts the loop "search -> learn -> search better". With
+an untrained network the first searches are blind (value 0 everywhere:
+stuck at the tall pipe), so first the network **copies plain MCTS**, which
+already clears 1-1 and 1-3. This is *imitation*: no new search method yet,
+just learning from a good teacher.
+
+**1. Collect** (`scripts/collect_mcts_data.py`, `data.py`). Plain MCTS plays
+many **stretches** of a level, 50 simulations per move. Each starts at a
+random point along MCTS's own winning run (20% at the level start), and
+Mario first stands still for a random 0-30 frames, so every stretch is a
+little different (the game is deterministic: the same moment gives the same
+game). At every move we save one **sample**:
+
+* what the network would see then (688 numbers),
+* how the 50 simulations split over the 6 combos (the **policy target**),
+* afterwards, the **value target**: the progress that really followed,
+  `r_t + 0.99 r_{t+1} + 0.99^2 r_{t+2} + ...` over at most 100 moves, where
+  `r` is the pixels gained in a move, -400 for dying, -200 for getting hurt,
+  +2,000 for the flag. The game is deterministic, so this is exact, not a guess.
+
+A sample whose 100 moves of future were cut off (the stretch ran out of
+moves) would get too low a value, so it is left out.
+
+**2. Train** (`scripts/train_net.py`, `train.py`). The network sees each
+sample and is nudged to make (a) its policy agree with the search's split
+(cross-entropy loss) and (b) its value match the real progress (Huber loss:
+squared for small misses, in proportion for big ones, so the few samples
+just before the flag don't drown the others). Batches of 256, the Adam
+optimiser, 40 epochs. Whole stretches (15%) are held out: the network never
+trains on them, and their loss tells whether it learned something general
+or only memorised. The weights from the best held-out epoch are kept.
+Plain numpy, so there is nothing to install; the maths is ~100 lines and is
+checked against finite differences in the tests.
+
+**3. Test** (`scripts/eval_net.py`). Whole levels from 10 random start
+delays, three ways: the **network alone** (no search), and the network
+guiding MCTS with **10** and **50** simulations (value only, no rollouts).
+Two networks: one trained on 1-1 and 1-3, and one on 1-1 only, to see
+whether anything carries over to a level it never saw (1-3).
+
+```bash
+uv sync --extra sound
+uv run python scripts/collect_mcts_data.py --level 1-1 --stretches 40 --out runs/az-data
+uv run python scripts/collect_mcts_data.py --level 1-3 --stretches 40 --out runs/az-data
+uv run python scripts/train_net.py runs/az-data/1-1 runs/az-data/1-3 --out trained/az-head-start.json
+uv run python scripts/train_net.py runs/az-data/1-1 --out trained/az-head-start-1-1-only.json
+uv run python scripts/eval_net.py trained/az-head-start.json --out runs/az-eval/both
+uv run python scripts/play_mcts.py --plan runs/az-eval/both/1-1-sims0-run0.json   # watch a run
+```

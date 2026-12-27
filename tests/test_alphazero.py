@@ -1,6 +1,7 @@
 """AlphaZero step 1-2: the network's inputs, the network, and MCTS guided by it."""
 
 import gc
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -124,3 +125,90 @@ def test_plain_mcts_is_unchanged_without_a_network(game):
     result = MCTSPlanner(game, simulations=30, horizon=12, seed=0).search(game.start)
     assert result.rollout_frames > 0
     assert all(node.prior is None and node.history is None for node in result.nodes)
+
+
+def test_value_targets_discount_the_progress_that_followed():
+    from marlio.agents.alphazero.data import value_targets
+
+    v = value_targets(np.array([10.0, 10.0, -400.0]), discount=0.5, horizon=2)
+    assert np.allclose(v, [15.0, -190.0, -400.0])
+
+
+def test_training_gradients_match_finite_differences():
+    """Backpropagation gives the same slopes as nudging a weight and watching the loss."""
+    from marlio.agents.alphazero.train import _params, evaluate, train_step
+
+    rng = np.random.default_rng(0)
+    net = PolicyValueNet(inputs=10, hidden=(8, 6))
+    for head in (net.policy_head, net.value_head):
+        head[0][...] = rng.standard_normal(head[0].shape) * 0.3
+    x = rng.standard_normal((5, 10)).astype(np.float32)
+    p = rng.dirichlet(np.ones(6), 5).astype(np.float32)
+    v = (rng.standard_normal(5) * 100).astype(np.float32)
+    params = _params(net)
+    state = {"t": 0, "m": [np.zeros_like(q) for q in params], "s": [np.zeros_like(q) for q in params]}
+    train_step(net, x, p, v, state, lr=0.0, weight_decay=0.0, value_weight=1.0)
+    gradients = [m / 0.1 for m in state["m"]]          # Adam's first average is 0.1 x the gradient
+    for param, gradient in zip(params, gradients):
+        index = tuple(rng.integers(0, size) for size in param.shape)
+        old = param[index]
+        param[index] = old + 1e-2
+        up = evaluate(net, x, p, v).total
+        param[index] = old - 1e-2
+        down = evaluate(net, x, p, v).total
+        param[index] = old
+        assert abs((up - down) / 2e-2 - gradient[index]) < 0.05 + 0.02 * abs(gradient[index])
+
+
+def test_training_learns_a_simple_rule():
+    """A network trained on 'jump when an enemy is right ahead' gets it right on samples it never saw."""
+    from marlio.agents.alphazero.train import train
+
+    rng = np.random.default_rng(1)
+    n = 2000
+    # Random blocks here and there, so every sample looks different.
+    x = (rng.random((n, features.SIZE)) < 0.1).astype(np.float32)
+    ahead = rng.random(n) < 0.5
+    newest = (features.FRAMES_STACKED - 1) * features.GRID_CELLS
+    x[:, newest + 6 * 13 + 7] = 0
+    x[ahead, newest + 6 * 13 + 7] = -1            # enemy in the cell right of Mario
+    policy = np.zeros((n, 6), np.float32)
+    policy[ahead, 1] = 1                           # run right + jump
+    policy[~ahead, 0] = 1                          # run right
+    value = np.where(ahead, 50.0, 300.0).astype(np.float32)
+    data = {"x": x, "policy": policy, "value": value, "mario_x": np.zeros(n, np.int32),
+            "group": np.arange(n, dtype=np.int32) // 200}
+    net = PolicyValueNet(seed=0)
+    rows = train(net, data, epochs=30, log=lambda *_: None)
+    assert rows[-1]["val_agree"] > 0.9
+    assert rows[-1]["val_value_error_px"] < 60
+
+
+def test_collect_and_evaluate_scripts_run(tmp_path):
+    """A tiny run of the collector and the evaluation, each in a fresh process.
+
+    stable-retro allows one emulator per process (this module's fixture holds
+    one), so the scripts run in their own Python, as their worker pools do.
+    """
+    import json
+    import subprocess
+    import sys
+
+    root = Path(__file__).parent.parent
+
+    def call(module, function, job):
+        code = (f"import json, sys; sys.path.insert(0, 'scripts'); import {module}; "
+                f"print(json.dumps({module}.{function}(json.loads(sys.argv[1]))))")
+        out = subprocess.run([sys.executable, "-c", code, json.dumps(job)], cwd=root, check=True,
+                             capture_output=True, text=True).stdout
+        return json.loads(out.strip().splitlines()[-1])
+
+    index, count, ended, _ = call("collect_mcts_data", "play_stretch", {
+        "index": 0, "level": "1-1", "seed": 2, "moves": 6, "simulations": 4, "from_start": 0.0,
+        "path": str(tmp_path / "s.npz")})
+    with np.load(tmp_path / "s.npz") as data:
+        assert data["x"].shape[1] == features.SIZE and len(data["x"]) == count
+    row = call("eval_net", "run_one", {"net": "untrained", "level": "1-1", "simulations": 0, "run": 0,
+                                       "delay": 9, "stuck": 150, "max_moves": 5,
+                                       "plan": str(tmp_path / "p.json")})
+    assert row["outcome"] == "out of moves" and row["delay_frames"] == 8
